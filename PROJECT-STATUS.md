@@ -1,3 +1,43 @@
+## 30/11/2026 — Materialized private canonical authoring draft; actual financial gate
+
+The published official workflow was freshly exported read-only in memory and
+all 68 node identities/configurations and all 78 edges were checked against
+the prior inventory. No workflow execution or SQL. Of the five missing
+column references on the two best same-name physical options, none has a
+literal token occurrence in reachable published Code/Postgres node text.
+This does NOT establish obsolescence: three missing columns are mentioned by
+two **active** G5 source rules. Four of the five are absent across original
+P3. Preserve both incomplete table declarations and the source-rule
+dependencies; do not delete, rename, substitute, or assume derived metrics.
+
+New `scripts/operations/g5_prepare_canonical_authoring_draft.py` materializes
+canonical-shaped field options from the verified G5/P3 v3 proposal and typed
+physical metadata, keeps original rule bodies/filter hints/join expressions
+in private review-only material, and never assigns a canonical index,
+classification, physical decision, grain reference, cardinality, sign or
+aggregation that was not reviewed. Actual 0600 private artifact
+`g5-canonical-authoring-draft-private.json`, SHA-256
+`84425799fee4f8e350c2a2ac45f75c6019a40bce0fa9b0b547dc02316975b8fe`:
+75/77 source records have one canonical field option (18 rules, 40 entities,
+11 accounting mappings, 6 table declarations); two table rows are unresolved.
+There are two complete metric-bearing table candidates and three distinct
+active rule lexical references across those scopes; one overlaps the missing
+column dependencies. These are authoring scopes, NOT proven capabilities,
+approved snapshots, or generator inputs. 3/3 authoring tests, 7/7 existing
+mapping tests and app-hardcode/secret scans passed on VPS at `b4f314af`.
+Real financial approval remains 0/77 and physical decisions 0/48.
+
+No more source-recovery/inventory cycles. The next material dependency is
+owner review of actual definitions (including the two unresolved tables and
+missing-column rules), construction of the approved versioned context and
+the first real capability proof. The private Product review is still
+unmounted/disabled, so a human release authorization is needed before
+browser access; the existing local TTY alternative remains available.
+Do not activate, execute financial SQL, merge, deploy or bypass approval.
+OFFICIAL=n8n; SHADOW=LangGraph; real SQL=false.
+
+---
+
 ## 30/11/2026 — Physical reconciliation and declared join candidates on real G5/P3
 
 The real authenticated source yielded 46/48 unique physical metadata candidates
