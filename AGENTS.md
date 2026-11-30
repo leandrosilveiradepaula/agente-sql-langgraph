@@ -1,3 +1,19 @@
+## 30/11/2026 — Physical reconciliation 46/48; 12 declared join proposals
+
+The real G5/P3 private v3 proposal now has 6/8 full-shape table candidates
+and 40/40 alias candidates after explicit PostgreSQL identifier-folding
+analysis, never automatic mapping. Two table declarations still have
+missing columns; five missing references on the best same-name options
+(four absent across P3). Twelve declared equality relationships have one
+typed physical endpoint pair each; six depend on incomplete table shapes.
+No inferred cardinality. Private artifact v3 is SHA-pinned and reproduced
+by owner review; all 125 private items verified. Do not repeat discovery or
+claim approvals from metadata. Actual reviewed semantics, missing column
+evidence, approved versioned context and real novel-question parity are
+next. OFFICIAL=n8n; SHADOW=LangGraph; real SQL=false.
+
+---
+
 ## 30/11/2026 — Real private source proposals exist; not accounting signoff
 
 Use the private mapping proposal produced in the VPS custody directory by
