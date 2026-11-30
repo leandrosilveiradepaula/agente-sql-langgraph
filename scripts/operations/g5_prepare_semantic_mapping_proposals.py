@@ -188,7 +188,109 @@ def reconcile_postgres_identifiers(result, p3):
     return result
 
 
-def proposal(packet, p3_bytes, roles, *, identifier_policy="exact"):
+# Recognize only an equality between two qualified ASCII identifiers.
+# No SQL parser, evaluator, expression execution, arbitrary SQL, literals,
+# or inference of join cardinality. The two possible alias orientations are
+# enumerated, never silently chosen.
+_JOIN_IDENTIFIER = r"[A-Za-z_][A-Za-z_0-9]{0,62}"
+_JOIN_SIDE = rf"{_JOIN_IDENTIFIER}(?:\.{_JOIN_IDENTIFIER}){{1,2}}"
+_JOIN_PAIR = re.compile(rf"\s*({_JOIN_SIDE})\s*=\s*({_JOIN_SIDE})\s*\Z")
+
+
+def reconcile_declared_joins(result, packet, p3, roles):
+    records = {(r["source_collection"],r["source_row_sha256"]):r for r in result["records"]}
+    catalog = {}
+    for record in result["records"]:
+        if record["candidate_destination_collection"] == "table_catalog":
+            fields = record["proposed_declarations_unapproved"]
+            catalog[(fields["schema_name"],fields["table_name"])] = record
+    counts = Counter()
+    for source in packet["collections"][roles["table_catalog"]]:
+        record = records[(roles["table_catalog"],source["source_row_sha256"])]
+        fields = record["proposed_declarations_unapproved"]
+        source_schema, source_table = fields["schema_name"],fields["table_name"]
+        raw = source["source_fields_unreviewed"].get("join_rules")
+        if isinstance(raw,str):
+            try:
+                raw=json.loads(raw)
+            except ValueError:
+                raw=None
+        if not isinstance(raw,list) or len(raw)>1000:
+            record["join_reconciliation_unapproved"]={"status":"UNPARSED_DECLARATION",
+                "relationships":[],"accounting_approved":False}
+            counts["table_join_declarations_unparsed"]+=1
+            continue
+        relationships=[]
+        for index, decl in enumerate(raw):
+            counts["declared_joins"]+=1
+            entry={"source_join_index":index,"source_declaration_sha256":hashlib.sha256(
+                json.dumps(decl,ensure_ascii=True,sort_keys=True,separators=(",",":")).encode()
+            ).hexdigest(),"candidate_bindings":[],"full_catalog_candidate_bindings":[],
+                "selected_binding":None,"cardinality":None,"accounting_approved":False}
+            target=decl.get("join_to") if isinstance(decl,Mapping) else None
+            condition=decl.get("condition") if isinstance(decl,Mapping) else None
+            pair=_JOIN_PAIR.fullmatch(condition) if isinstance(condition,str) and len(condition)<=512 else None
+            # Do not discard any extra predicate or other join semantics.
+            if (not isinstance(decl,Mapping) or set(decl)!={"join_to","condition"}
+                or not isinstance(target,str) or not IDENT.fullmatch(target)
+                or target==source_table or pair is None):
+                entry["status"]="UNSUPPORTED_DECLARATION"
+                counts["join_unparsed"]+=1
+                relationships.append(entry)
+                continue
+            other=catalog.get((source_schema,target))
+            if other is None:
+                entry["status"]="TARGET_CATALOG_UNRESOLVED"
+                counts["join_unparsed"]+=1
+                relationships.append(entry)
+                continue
+            sides=[s.split(".") for s in pair.groups()]
+            if sides[0][:-1]==sides[1][:-1]:
+                entry["status"]="QUALIFIERS_UNRESOLVED"
+                counts["join_unparsed"]+=1
+                relationships.append(entry)
+                continue
+            options=set()
+            for (schema,table), columns in p3.items():
+                if table!=source_table or (schema,target) not in p3:
+                    continue
+                for left,right in (sides,sides[::-1]):
+                    # Explicit table qualifiers constrain direction; unknown
+                    # aliases are not assumed to identify either side.
+                    if left[-2]==target or right[-2]==source_table:
+                        continue
+                    if len(left)==3 and left[0]!=source_schema:
+                        continue
+                    if len(right)==3 and right[0]!=source_schema:
+                        continue
+                    a=identifier_candidates(left[-1],columns)
+                    b=identifier_candidates(right[-1],p3[(schema,target)])
+                    if len(a)==len(b)==1 and columns[a[0]]==p3[(schema,target)][b[0]]:
+                        options.add((schema+"."+table,a[0],schema+"."+target,b[0],columns[a[0]]))
+            source_full=record["identifier_reconciliation_unapproved"]["candidate_tables"]
+            target_full=other["identifier_reconciliation_unapproved"]["candidate_tables"]
+            for left,col,right,col2,dtype in sorted(options):
+                binding={"source_table":left,"source_column":col,
+                         "target_table":right,"target_column":col2,"data_type":dtype}
+                entry["candidate_bindings"].append(binding)
+                if (record["source_active"] and other["source_active"] and
+                    left in source_full and right in target_full):
+                    entry["full_catalog_candidate_bindings"].append(binding)
+            entry["status"]="REVIEW_REQUIRED"
+            n=len(entry["candidate_bindings"])
+            m=len(entry["full_catalog_candidate_bindings"])
+            counts["join_unique" if n==1 else "join_ambiguous" if n>1 else "join_missing"]+=1
+            counts["join_full_catalog_unique" if m==1 else
+                   "join_full_catalog_ambiguous" if m>1 else "join_full_catalog_missing"]+=1
+            relationships.append(entry)
+        record["join_reconciliation_unapproved"]={"status":"REVIEW_REQUIRED",
+            "relationships":relationships,"accounting_approved":False}
+    result["join_policy"]="declared_equality_endpoints_candidate"
+    result["join_reconciliation_counts"]=dict(sorted(counts.items()))
+    return result
+
+
+def proposal(packet, p3_bytes, roles, *, identifier_policy="exact", include_join_candidates=False):
     expected = source_ids(packet)
     collections = packet["collections"]
     if (not isinstance(roles, Mapping) or not {"rules", "entities", "table_catalog"} <= set(roles)
@@ -302,13 +404,18 @@ def proposal(packet, p3_bytes, roles, *, identifier_policy="exact"):
         "generator_context_eligible": False, "financial_sql_executed": False,
     }
     if identifier_policy == "exact":
+        if include_join_candidates:
+            deny("JOIN_CANDIDATES_REQUIRE_EXPLICIT_IDENTIFIER_POLICY")
         return result
     if identifier_policy != "postgres_unquoted_lowercase_candidate":
         deny("SOURCE_IDENTIFIER_POLICY_UNSUPPORTED")
-    return reconcile_postgres_identifiers(result, p3)
+    result = reconcile_postgres_identifiers(result, p3)
+    if include_join_candidates:
+        result = reconcile_declared_joins(result, packet, p3, roles)
+    return result
 
 
-def prepare(*, manifest, version, packet_path, p3_path, roles, output, identifier_policy="exact"):
+def prepare(*, manifest, version, packet_path, p3_path, roles, output, identifier_policy="exact", include_join_candidates=False):
     if os.name != "posix" or output.parent != packet_path.parent:
         deny("PRIVATE_PROPOSAL_LOCATION_INVALID")
     if (output.parent.is_symlink() or output.parent.stat().st_uid != os.geteuid()
@@ -316,7 +423,7 @@ def prepare(*, manifest, version, packet_path, p3_path, roles, output, identifie
         deny("PRIVATE_PROPOSAL_LOCATION_INVALID")
     seal = select_verified_seal(private_json(manifest), version)
     packet, integrity = verify_decrypted_packet(private_bytes(packet_path), seal)
-    result = proposal(packet, private_bytes(p3_path, 3_000_000), roles, identifier_policy=identifier_policy)
+    result = proposal(packet, private_bytes(p3_path, 3_000_000), roles, identifier_policy=identifier_policy, include_join_candidates=include_join_candidates)
     result["packet_plaintext_sha256"] = integrity["packet_plaintext_sha256"]
     raw = (json.dumps(result, sort_keys=True, ensure_ascii=True, separators=(",", ":"))+"\n").encode()
     if not 0 < len(raw) <= 8_000_000:
@@ -326,6 +433,8 @@ def prepare(*, manifest, version, packet_path, p3_path, roles, output, identifie
               "accounting_approved": False, "context_activated": False, "sql_executed": False}
     if "identifier_reconciliation_counts" in result:
         report["identifier_reconciliation_counts"] = result["identifier_reconciliation_counts"]
+    if "join_reconciliation_counts" in result:
+        report["join_reconciliation_counts"] = result["join_reconciliation_counts"]
     return report
 
 
@@ -335,6 +444,7 @@ def main(argv=None):
         parser.add_argument("--"+key, type=Path, required=True)
     parser.add_argument("--version", required=True)
     parser.add_argument("--identifier-policy", choices=("exact", "postgres_unquoted_lowercase_candidate"), default="exact")
+    parser.add_argument("--include-join-candidates", action="store_true")
     parser.add_argument("--collection", action="append", required=True, help="canonical_role=source_collection")
     a = parser.parse_args(argv)
     try:
@@ -343,7 +453,7 @@ def main(argv=None):
         if len(roles) != len(entries):
             deny("SOURCE_ADAPTER_DUPLICATE_ROLE")
         report = prepare(manifest=a.manifest, version=a.version, packet_path=a.packet,
-                         p3_path=a.p3, roles=roles, output=a.output, identifier_policy=a.identifier_policy)
+                         p3_path=a.p3, roles=roles, output=a.output, identifier_policy=a.identifier_policy, include_join_candidates=a.include_join_candidates)
         print(json.dumps({"status": "PRIVATE_MAPPING_PROPOSAL_CREATED", **report}, sort_keys=True))
         return 0
     except (OSError, ValueError, TypeError, KeyError):
