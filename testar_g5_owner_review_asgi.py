@@ -266,6 +266,162 @@ def test_node_fetch_transport_metadata_and_content_length():
         assert saved["accounting_approved"] is False
 
 
+
+def test_private_https_launcher_real_node_transport_with_synthetic_sources():
+    if os.name!="posix":return
+    import contextlib
+    import http.client
+    import io
+    import shutil
+    import socket
+    import ssl
+    import subprocess
+    import threading
+    import time
+    import uvicorn
+    from scripts.operations.g5_owner_review_private_server import (
+        load_launch, main, preflight,
+    )
+
+    openssl=shutil.which("openssl")
+    node=shutil.which("node")
+    if not openssl or not node:
+        if os.environ.get("GITHUB_ACTIONS")=="true":
+            raise AssertionError("CI requires openssl and Node for actual TLS integration")
+        print("SKIP actual HTTPS/Node integration: local executables unavailable")
+        return
+
+    with TemporaryDirectory() as d:
+        root=Path(d)
+        service,files=setup(root,actor="synthetic_user")
+        cfg=service.config
+        cert=root/"fixture-cert.pem"
+        key=root/"fixture-key.pem"
+        subprocess.run([
+            openssl,"req","-x509","-newkey","rsa:2048","-nodes",
+            "-keyout",str(key),"-out",str(cert),"-days","1",
+            "-subj","/CN=127.0.0.1","-addext","subjectAltName=IP:127.0.0.1",
+        ],check=True,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,timeout=20)
+        cert.chmod(0o600)
+        key.chmod(0o600)
+        bearer=root/"fixture-bearer"
+        bearer.write_text(TOKEN,encoding="ascii")
+        bearer.chmod(0o600)
+        launch_file=root/"launch.json"
+        sock=socket.socket(socket.AF_INET,socket.SOCK_STREAM)
+        sock.bind(("127.0.0.1",0))
+        port=sock.getsockname()[1]
+        values={
+            "enabled":True,"manifest":str(cfg.manifest),
+            "source_version_sha256":cfg.version_sha256,
+            "packet":str(cfg.packet),"p3":str(cfg.p3),
+            "session":str(cfg.session),"tenant_id":cfg.expected_tenant_id,
+            "actor_id":cfg.expected_actor_id,"token_file":str(bearer),
+            "tls_certificate":str(cert),"tls_private_key":str(key),"port":port,
+        }
+        def write_config(obj):
+            launch_file.write_text(json.dumps(obj),encoding="utf-8")
+            launch_file.chmod(0o600)
+        try:
+            # Default CLI action validates but does not start a listener.
+            for invalid in (
+                {**values,"enabled":False},
+                {**values,"host":"0.0.0.0"},
+                {**values,"port":80},
+                {**values,"tls_private_key":str(cert)},
+            ):
+                write_config(invalid)
+                stdout=io.StringIO()
+                with contextlib.redirect_stdout(stdout):
+                    code=main(["--config",str(launch_file)])
+                assert code==1
+                assert TOKEN not in stdout.getvalue()
+                assert "PRIVATE_REVIEW_PREFLIGHT_BLOCKED" in stdout.getvalue()
+                assert not cfg.session.exists()
+            write_config(values)
+            stdout=io.StringIO()
+            with contextlib.redirect_stdout(stdout):
+                assert main(["--config",str(launch_file)])==0
+            pre=json.loads(stdout.getvalue())
+            assert pre["serving_requested"] is False
+            assert pre["counts"]["financial_total"]==1
+            assert pre["sql_executed"] is False
+            assert TOKEN not in stdout.getvalue()
+            launch=load_launch(launch_file)
+            config,progress=preflight(launch)
+            assert config.host=="127.0.0.1" and not config.proxy_headers
+            assert not config.access_log and config.ws=="none"
+            assert progress["session_actions"]==0 and not cfg.session.exists()
+            server=uvicorn.Server(config)
+            thread=threading.Thread(target=server.run,kwargs={"sockets":[sock]},daemon=True)
+            thread.start()
+            deadline=time.monotonic()+10
+            while not server.started and thread.is_alive() and time.monotonic()<deadline:
+                time.sleep(.025)
+            assert server.started,"isolated TLS test server failed to start"
+            try:
+                # Use the native Node fetch transport (not hand-built ASGI
+                # headers) and a trusted test certificate. No external network.
+                script=r"""
+const origin = process.env.REVIEW_FIXTURE_URL;
+const base = origin + '/v1/internal/g5-owner-review/';
+const headers = {
+  authorization: 'Bearer ' + process.env.REVIEW_FIXTURE_BEARER,
+  'x-g5-product-role': 'admin',
+  'x-g5-product-tenant': process.env.REVIEW_FIXTURE_TENANT,
+  'x-g5-product-actor': 'synthetic_user', accept: 'application/json'
+};
+async function go() {
+  const get = await fetch(base+'status',{headers,cache:'no-store',redirect:'error'});
+  if(get.status!==200) throw Error('status:'+get.status);
+  const p=await get.json();
+  if(p.accounting_approved!==false||p.sql_executed!==false||p.pending_indices.financial[0]!==0) throw Error('invalid status');
+  const wrong=await fetch(base+'status',{headers:{...headers,'x-g5-product-tenant':'other_synthetic'},cache:'no-store'});
+  if(wrong.status!==403) throw Error('tenant boundary');
+  const item=await fetch(base+'item?kind=financial&index=0',{headers,cache:'no-store'});
+  if(item.status!==200) throw Error('item:'+item.status);
+  const record=await item.json();
+  if(record.kind!=='financial'||record.index!==0) throw Error('item mismatch');
+  const save=await fetch(base+'decision',{
+    method:'POST',headers:{...headers,'content-type':'application/json'},
+    cache:'no-store',redirect:'error',
+    body:JSON.stringify({kind:'financial',index:0,expected_revision:p.revision,
+      decision:{classification:'STRUCTURAL',destinations:[]}})
+  });
+  if(save.status!==200) throw Error('save:'+save.status);
+  const draft=await save.json();
+  if(draft.accounting_approved!==false||draft.sql_executed!==false||draft.pending_indices.financial.length!==0) throw Error('invalid draft');
+  const replay=await fetch(base+'decision',{
+    method:'POST',headers:{...headers,'content-type':'application/json'},
+    cache:'no-store',body:JSON.stringify({kind:'financial',index:0,expected_revision:p.revision,
+      decision:{classification:'UNRESOLVED',destinations:[]}})
+  });
+  if(replay.status!==409) throw Error('stale revision');
+  console.log('TLS_NODE_REVIEW_OK');
+}
+go().catch(e=>{ console.error(e.message); process.exitCode=1; });
+"""
+                env=dict(os.environ)
+                env.pop("NODE_TLS_REJECT_UNAUTHORIZED",None)
+                env["NODE_EXTRA_CA_CERTS"]=str(cert)
+                env["REVIEW_FIXTURE_URL"]="https://127.0.0.1:"+str(port)
+                env["REVIEW_FIXTURE_BEARER"]=TOKEN
+                env["REVIEW_FIXTURE_TENANT"]=cfg.expected_tenant_id
+                result=subprocess.run([node,"-e",script],env=env,text=True,
+                                      capture_output=True,timeout=20)
+                assert result.returncode==0,result.stderr
+                assert result.stdout.strip()=="TLS_NODE_REVIEW_OK"
+                assert cfg.session.exists()
+                state=json.loads(cfg.session.read_text())
+                assert state["workbook"]["accounting_approved"] is False
+                assert state["workbook"]["financial_sql_executed"] is False
+            finally:
+                server.should_exit=True
+                thread.join(timeout=10)
+                assert not thread.is_alive(),"TLS test listener failed to stop"
+        finally:
+            sock.close()
+
 if __name__=="__main__":
     tests=sorted((key,fn) for key,fn in globals().items() if key.startswith("test_") and callable(fn))
     for name,fn in tests:
