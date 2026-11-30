@@ -210,6 +210,62 @@ def test_identity_and_unsigned_export_asgi_wire_never_auto_approves():
         assert not service.config.session.exists()
 
 
+
+def test_node_fetch_transport_metadata_and_content_length():
+    if os.name!="posix":return
+    with TemporaryDirectory() as path:
+        service,_=setup(Path(path),actor="synthetic_user")
+        app=G5ReviewAsgiApplication(service.config)
+        # Header names and ordinary values observed from Node fetch with
+        # cache=no-store and explicit Product BFF credentials.
+        metadata=[
+            (b"host",b"review.test.internal"),
+            (b"accept-encoding",b"gzip, deflate, br"),
+            (b"accept-language",b"*"),
+            (b"cache-control",b"no-cache"),
+            (b"connection",b"keep-alive"),
+            (b"pragma",b"no-cache"),
+            (b"sec-fetch-mode",b"cors"),
+            (b"user-agent",b"node"),
+        ]
+        code,initial,_=run(app,headers=metadata)
+        assert code==200 and initial["accounting_approved"] is False
+        raw=json.dumps({
+            "kind":"financial","index":0,
+            "expected_revision":initial["revision"],
+            "decision":{"classification":"STRUCTURAL","destinations":[]},
+        }).encode()
+        route="/v1/internal/g5-owner-review/decision"
+        for bad in (
+            (b"content-length",b"0"),
+            (b"content-length",b"8193"),
+            (b"content-length",b"+1"),
+            (b"origin",b"https://untrusted.invalid"),
+            (b"cookie",b"x=y"),
+            (b"x-forwarded-for",b"127.0.0.1"),
+            (b"x-forwarded-proto",b"https"),
+            (b"transfer-encoding",b"chunked"),
+        ):
+            code,_,_=run(app,path=route,method="POST",body=raw,
+                headers=metadata+[bad])
+            assert code==400,bad
+        for key,value in (
+            (b"connection",b"authorization"),
+            (b"cache-control",b"public"),
+            (b"sec-fetch-mode",b"navigate"),
+            (b"user-agent",b"bad\x00value"),
+        ):
+            altered=[(k,value if k==key else v) for k,v in metadata]
+            code,_,_=run(app,headers=altered)
+            assert code==400,key
+        assert not service.config.session.exists()
+        code,saved,_=run(app,path=route,method="POST",body=raw,
+            headers=metadata+[(b"content-length",str(len(raw)).encode())])
+        assert code==200 and saved["status"]=="draft_saved"
+        assert saved["sql_executed"] is False
+        assert saved["accounting_approved"] is False
+
+
 if __name__=="__main__":
     tests=sorted((key,fn) for key,fn in globals().items() if key.startswith("test_") and callable(fn))
     for name,fn in tests:
