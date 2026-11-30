@@ -1,0 +1,143 @@
+"""Synthetic-only tests for the private G5 mapping proposals (no provider or DB)."""
+from __future__ import annotations
+import hashlib
+import json
+from copy import deepcopy
+
+from scripts.operations.g5_financial_crosswalk_review import FinancialReviewBlocked
+from scripts.operations.g5_prepare_semantic_mapping_proposals import proposal
+
+
+def fixture(alternate=False, include_dre=True):
+    version = hashlib.sha256(("version-b" if alternate else "version-a").encode()).hexdigest()
+    schema, fact, key, metric, day = (
+        ("previous_b", "events", "event_key", "quantity", "event_day") if alternate else
+        ("previous_a", "entries", "entry_id", "amount", "booked_date")
+    )
+    target = "target_b" if alternate else "target_a"
+    roles = {"rules": "definition_rows", "entities": "alias_rows", "table_catalog": "relation_rows"}
+    groups = {
+        "definition_rows": [
+            {"is_active": "true", "rule_group": "generic", "rule_name": "fixture_rule",
+             "applies_to_intents": '["fixture_intent"]', "severity": "info", "priority": "10",
+             "rule_content": "QUARANTINED_RULE_BODY", "validation_hint": "QUARANTINED_VALIDATION"},
+            {"is_active": "false", "rule_group": "generic", "rule_name": "inactive_fixture",
+             "applies_to_intents": '[]', "severity": "info", "priority": "20",
+             "rule_content": "INACTIVE_PRIVATE_RULE", "validation_hint": ""},
+        ],
+        "alias_rows": [
+            {"is_active": "t", "entity_type": "fixture_type", "user_term": "fixture",
+             "canonical_value": "fixture_value", "priority": "5", "target_table": fact,
+             "target_column": metric, "sql_filter_hint": "QUARANTINED_SQL_HINT",
+             "business_rule": "QUARANTINED_BUSINESS_RULE"},
+        ],
+        "relation_rows": [
+            {"is_allowed": "true", "table_name": fact, "schema_name": schema,
+             "table_type": "fact", "description": "Synthetic data", "grain": "one record",
+             "primary_key": key, "key_columns": json.dumps([key]),
+             "metric_columns": json.dumps([metric]), "date_columns": json.dumps([day]),
+             "priority": "1", "join_rules": "QUARANTINED_JOIN_RULES", "ai_hint": "QUARANTINED_AI_HINT"},
+        ],
+    }
+    if include_dre:
+        roles["dre_mappings"] = "mapping_rows"
+        groups["mapping_rows"] = [
+            {"is_active": "true", "dre_code": "X", "nivel_1_bi": "synthetic",
+             "business_description": "Synthetic classification", "category": "fixture",
+             "sign_convention": "literal-source-sign", "is_revenue": "true",
+             "is_deduction": "false", "is_cost": "false", "is_opex": "false",
+             "is_financial_result": "false", "sort_order": "2", "sql_filter_hint": "QUARANTINED_DRE_HINT"},
+        ]
+    rows = [[target,fact,key,"int8"],[target,fact,metric,"numeric"],[target,fact,day,"date"],
+            ["incomplete",fact,key,"int8"]]
+    p3 = json.dumps({"contract":"p3-metadata-snapshot-v1","sql_executed":False,
+                     "llm_calls":0,"physical":rows}).encode()
+    collections = {}
+    hints = []
+    for collection, items in groups.items():
+        collections[collection] = []
+        for i, fields in enumerate(items):
+            digest=hashlib.sha256((version+collection+str(i)).encode()).hexdigest()
+            collections[collection].append({"source_row_sha256":digest,"source_fields_unreviewed":fields})
+            if collection in ("relation_rows","alias_rows"):
+                hints.append({"collection":collection,"source_record_sha256":digest,
+                              "source_version_sha256":version,"accounting_equivalence":"NOT_ATTESTED",
+                              "source_table_ref":fact,"source_column_ref":metric if collection=="alias_rows" else None})
+    packet = {
+        "origin":{"source_version_sha256":version,"p3_snapshot_sha256":hashlib.sha256(p3).hexdigest()},
+        "status":"QUARANTINED_SOURCE_EVIDENCE_UNAPPROVED","financial_semantics_equivalence":"NOT_ATTESTED",
+        "historical_sql_patterns_excluded":True,"can_import_into_semantic_catalog":False,
+        "can_use_as_llm_or_planner_context":False,"can_execute_financial_sql":False,
+        "collections":collections,"row_counts":{c:len(v) for c,v in collections.items()},
+        "physical_identifier_hints_unapproved":hints,
+    }
+    return packet,p3,roles
+
+
+def rehash(packet, p3):
+    changed = deepcopy(packet)
+    changed["origin"]["p3_snapshot_sha256"] = hashlib.sha256(p3).hexdigest()
+    return changed
+
+
+def test_two_materially_different_contexts_and_optional_dre():
+    for alternate in (False,True):
+        packet,p3,roles=fixture(alternate=alternate,include_dre=not alternate)
+        result=proposal(packet,p3,roles)
+        counts=result["counts"]
+        assert counts["records"]==sum(packet["row_counts"].values())
+        assert counts["inactive_records"]==1
+        assert counts["physical_references"]==2
+        assert counts["table_shape_unique"]==counts["alias_shape_unique"]==1
+        assert result["accounting_approved"] is False
+        assert result["generator_context_eligible"] is False
+        assert result["query_patterns_included"] is False
+        for record in result["records"]:
+            assert record["classification"]=="UNRESOLVED"
+            assert record["selected_destination"] is None
+            assert record.get("selected_physical_binding") is None
+        # Free text and raw SQL hints remain in original custody, never copied.
+        assert "QUARANTINED_" not in json.dumps(result)
+        assert "query_patterns" not in roles
+
+
+def test_ambiguous_and_incompatible_tables_never_selected():
+    packet,p3,roles=fixture()
+    data=json.loads(p3)
+    full=data["physical"][:3]
+    data["physical"].extend([["second",*row[1:]] for row in full])
+    raw=json.dumps(data).encode()
+    r=proposal(rehash(packet,raw),raw,roles)
+    assert r["counts"]["table_shape_ambiguous"]==1
+    assert r["counts"]["alias_shape_ambiguous"]==1
+    table=next(x for x in r["records"] if x["candidate_destination_collection"]=="table_catalog")
+    assert len(table["full_shape_candidates_unapproved"])==2
+    assert table["selected_physical_binding"] is None
+    data["physical"][1][3]="text"
+    data["physical"][-2][3]="text"
+    raw=json.dumps(data).encode()
+    r=proposal(rehash(packet,raw),raw,roles)
+    assert r["counts"]["table_shape_missing"]==1
+    assert r["counts"]["alias_shape_missing"]==1
+
+
+def test_unknown_collection_tampered_snapshot_and_malformed_declaration_fail_closed():
+    packet,p3,roles=fixture()
+    broken=deepcopy(packet)
+    broken["collections"]["relation_rows"][0]["source_fields_unreviewed"]["key_columns"]='["not a column"]'
+    for args in ((packet,p3+b" ",roles),(packet,p3,{**roles,"rules":"unknown"}),
+                 (broken,p3,roles),(packet,p3,{**roles,"query_patterns":"historical"})):
+        try:
+            proposal(*args)
+        except (FinancialReviewBlocked,ValueError):
+            continue
+        raise AssertionError("untrusted mapping proposal accepted")
+
+
+if __name__ == "__main__":
+    tests=sorted((name,value) for name,value in globals().items()
+                 if name.startswith("test_") and callable(value))
+    for name,test in tests:
+        test()
+        print("PASS",name)
+    print("TOTAL_TESTS",len(tests))
