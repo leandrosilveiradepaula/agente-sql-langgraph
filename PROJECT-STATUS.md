@@ -1,3 +1,34 @@
+## 30/11/2026 — Real G5/P3 mapping proposals produced, not approved
+
+Executed the offline projection of the actual authenticated G5 and original
+P3 on the VPS, preserving source-row SHA and the exact metadata declarations.
+Private file `g5-semantic-mapping-proposal-unapproved-v1.json` (0600), SHA-256
+`cf7c48ae8f3be0217324058e3b42b3df71c192f1c08d7d455a2c2cc8280333df`.
+77 source records have proposed canonical destination collections (18 rules,
+40 entities, 11 accounting mappings, 8 table declarations); 76 marked active
+by original source, 1 inactive. No classification or destination selected.
+Across 48 original physical references, 5/8 tables have one same-named P3
+candidate covering all declared columns and metric/date type families;
+3/8 have no such match. 32/40 aliases have a single literal column candidate
+consistent with the full table shape, 8/40 do not. These are **37/48 unique
+metadata candidates, not accounting equivalents**. 11 require additional
+reconciliation. No raw source text, business values or SQL emitted.
+Withheld fields (rule body, validation, filter hints, business rules, joins)
+remain for material review, not automatic conversion to runtime context.
+
+All 77 financial and 48 physical items were read on the real private source
+through the unmounted review service, rederiving the proposal and verifying
+its equality; wrong tenant blocked. No session/audit file created. Synthetic
+different-layout/no-DRE/ambiguity regressions and private HTTP tests exercised
+on VPS. The Product PR #44 displays the same unapproved proposal without
+selecting it. Both PRs remain draft; no deploy, canonical publication, real
+tenant approval, Gemini call, SQL execution, n8n changes or cutover.
+Review 0/77 and 0/48; operator decisions, canonical definitions/approval and
+real parity remain mandatory. Do not redo source recovery or treat these
+proposals as generator context. OFFICIAL=n8n; SHADOW=LangGraph; real SQL=false.
+
+---
+
 ## 30/11/2026 — Block1: original G5 works in private read-only ASGI; review workflow completed in code
 
 Verified the actual G5 sealed packet with original version SHA and
