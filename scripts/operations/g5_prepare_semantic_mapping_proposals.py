@@ -102,7 +102,93 @@ def table_columns(fields):
     return groups
 
 
-def proposal(packet, p3_bytes, roles):
+def identifier_candidates(source, columns):
+    """Only exact spelling and PostgreSQL's ASCII unquoted lowercase folding.
+
+    The original catalog does not establish whether an identifier was quoted.
+    If both spellings are physical, preserve both and require reconciliation.
+    This is never a business-equivalence or rename decision.
+    """
+    if not isinstance(source, str) or not IDENT.fullmatch(source):
+        deny("SOURCE_IDENTIFIER_INVALID")
+    return sorted({name for name in (source, source.lower()) if name in columns})
+
+
+def reconcile_postgres_identifiers(result, p3):
+    counts = Counter()
+    tables = {}
+    for record in result["records"]:
+        if record["candidate_destination_collection"] != "table_catalog":
+            continue
+        fields = record["proposed_declarations_unapproved"]
+        identity = (fields["schema_name"], fields["table_name"])
+        groups = table_columns(fields)
+        declared = sorted(set().union(*(set(v) for v in groups.values())))
+        options = []
+        for (schema, name), columns in sorted(p3.items()):
+            # Never infer a rename or match a different table name.
+            if name != identity[1]:
+                continue
+            variants = {source: identifier_candidates(source, columns) for source in declared}
+            missing = [source for source, choices in variants.items() if not choices]
+            ambiguous = [source for source, choices in variants.items() if len(choices) > 1]
+            single = {source: choices[0] for source, choices in variants.items() if len(choices) == 1}
+            collisions = sorted({target for target in single.values()
+                                 if list(single.values()).count(target) > 1})
+            incompatible = sorted({source for field, family in (
+                ("metric_columns", NUMERIC), ("date_columns", TEMPORAL),
+            ) for source in groups[field] if source in single and columns[single[source]] not in family})
+            missing_everywhere = [
+                source for source in missing
+                if not any(identifier_candidates(source, cols) for cols in p3.values())
+            ]
+            eligible = not (missing or ambiguous or collisions or incompatible)
+            options.append({
+                "qualified_table": schema + "." + name,
+                "column_candidates_unapproved": variants,
+                "missing_declared_columns": missing,
+                "missing_across_inventory": missing_everywhere,
+                "ambiguous_declared_columns": ambiguous,
+                "colliding_physical_columns": collisions,
+                "incompatible_type_family_columns": incompatible,
+                "full_shape_candidate": eligible,
+                "requires_identifier_case_review": any(source != target for source, target in single.items()),
+            })
+        full = [option["qualified_table"] for option in options if option["full_shape_candidate"]]
+        record["identifier_reconciliation_unapproved"] = {
+            "candidate_tables": full, "options": options,
+            "selected_physical_binding": None, "accounting_approved": False,
+        }
+        tables[identity] = (record["source_active"], full)
+        counts["table_unique" if len(full)==1 else "table_ambiguous" if len(full)>1 else "table_missing"] += 1
+        if len(full)==1 and not record["full_shape_candidates_unapproved"]:
+            counts["table_new_unique"] += 1
+    for record in result["records"]:
+        ref = record.get("original_physical_reference")
+        if not ref or ref["column"] is None:
+            continue
+        source_col = ref["column"]
+        enabled, allowed = tables.get((ref["schema"], ref["table"]), (False, []))
+        candidates = []
+        if enabled:
+            for table in allowed:
+                schema, name = table.split(".")
+                for col in identifier_candidates(source_col, p3[(schema, name)]):
+                    candidates.append({"qualified_table": table, "target_column": col,
+                                       "requires_identifier_case_review": col != source_col})
+        record["identifier_reconciliation_unapproved"] = {
+            "candidate_bindings": candidates,
+            "selected_physical_binding": None, "accounting_approved": False,
+        }
+        counts["alias_unique" if len(candidates)==1 else "alias_ambiguous" if len(candidates)>1 else "alias_missing"] += 1
+        if len(candidates)==1 and not record["table_shape_consistent_alias_candidates_unapproved"]:
+            counts["alias_new_unique"] += 1
+    result["identifier_policy"] = "postgres_unquoted_lowercase_candidate"
+    result["identifier_reconciliation_counts"] = dict(sorted(counts.items()))
+    return result
+
+
+def proposal(packet, p3_bytes, roles, *, identifier_policy="exact"):
     expected = source_ids(packet)
     collections = packet["collections"]
     if (not isinstance(roles, Mapping) or not {"rules", "entities", "table_catalog"} <= set(roles)
@@ -204,7 +290,7 @@ def proposal(packet, p3_bytes, roles):
         deny("SOURCE_COVERAGE_MISMATCH")
     if counts["physical_references"] != len(by_ref):
         deny("PHYSICAL_COVERAGE_MISMATCH")
-    return {
+    result = {
         "contract": "private-semantic-mapping-proposal-not-a-context-v1",
         "status": "UNAPPROVED_PROPOSALS_ONLY",
         "source_version_sha256": packet["origin"]["source_version_sha256"],
@@ -215,9 +301,14 @@ def proposal(packet, p3_bytes, roles):
         "accounting_approved": False, "context_activated": False,
         "generator_context_eligible": False, "financial_sql_executed": False,
     }
+    if identifier_policy == "exact":
+        return result
+    if identifier_policy != "postgres_unquoted_lowercase_candidate":
+        deny("SOURCE_IDENTIFIER_POLICY_UNSUPPORTED")
+    return reconcile_postgres_identifiers(result, p3)
 
 
-def prepare(*, manifest, version, packet_path, p3_path, roles, output):
+def prepare(*, manifest, version, packet_path, p3_path, roles, output, identifier_policy="exact"):
     if os.name != "posix" or output.parent != packet_path.parent:
         deny("PRIVATE_PROPOSAL_LOCATION_INVALID")
     if (output.parent.is_symlink() or output.parent.stat().st_uid != os.geteuid()
@@ -225,14 +316,17 @@ def prepare(*, manifest, version, packet_path, p3_path, roles, output):
         deny("PRIVATE_PROPOSAL_LOCATION_INVALID")
     seal = select_verified_seal(private_json(manifest), version)
     packet, integrity = verify_decrypted_packet(private_bytes(packet_path), seal)
-    result = proposal(packet, private_bytes(p3_path, 3_000_000), roles)
+    result = proposal(packet, private_bytes(p3_path, 3_000_000), roles, identifier_policy=identifier_policy)
     result["packet_plaintext_sha256"] = integrity["packet_plaintext_sha256"]
     raw = (json.dumps(result, sort_keys=True, ensure_ascii=True, separators=(",", ":"))+"\n").encode()
     if not 0 < len(raw) <= 8_000_000:
         deny("PRIVATE_PROPOSAL_SIZE_INVALID")
     write_private_once(output, raw)
-    return {"counts": result["counts"], "proposal_sha256": hashlib.sha256(raw).hexdigest(),
-            "accounting_approved": False, "context_activated": False, "sql_executed": False}
+    report = {"counts": result["counts"], "proposal_sha256": hashlib.sha256(raw).hexdigest(),
+              "accounting_approved": False, "context_activated": False, "sql_executed": False}
+    if "identifier_reconciliation_counts" in result:
+        report["identifier_reconciliation_counts"] = result["identifier_reconciliation_counts"]
+    return report
 
 
 def main(argv=None):
@@ -240,6 +334,7 @@ def main(argv=None):
     for key in ("manifest", "packet", "p3", "output"):
         parser.add_argument("--"+key, type=Path, required=True)
     parser.add_argument("--version", required=True)
+    parser.add_argument("--identifier-policy", choices=("exact", "postgres_unquoted_lowercase_candidate"), default="exact")
     parser.add_argument("--collection", action="append", required=True, help="canonical_role=source_collection")
     a = parser.parse_args(argv)
     try:
@@ -248,7 +343,7 @@ def main(argv=None):
         if len(roles) != len(entries):
             deny("SOURCE_ADAPTER_DUPLICATE_ROLE")
         report = prepare(manifest=a.manifest, version=a.version, packet_path=a.packet,
-                         p3_path=a.p3, roles=roles, output=a.output)
+                         p3_path=a.p3, roles=roles, output=a.output, identifier_policy=a.identifier_policy)
         print(json.dumps({"status": "PRIVATE_MAPPING_PROPOSAL_CREATED", **report}, sort_keys=True))
         return 0
     except (OSError, ValueError, TypeError, KeyError):
