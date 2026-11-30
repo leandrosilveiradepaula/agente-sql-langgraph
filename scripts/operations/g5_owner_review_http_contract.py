@@ -23,7 +23,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Mapping
 
-from scripts.operations.g5_financial_crosswalk_review import FinancialReviewBlocked
+from scripts.operations.g5_financial_crosswalk_review import FinancialReviewBlocked, DESTINATIONS
 from scripts.operations.g5_owner_review_tui import (
     atomic_private_update, counts, export_unsigned_draft, initial_state,
     private_file_location, validate_state,
@@ -97,6 +97,23 @@ def _unsigned_paths(packet: Path) -> tuple[Path, Path]:
         packet.parent / "g5-owner-completed-worksheet-unsigned.json",
         packet.parent / "g5-owner-completed-remap-unsigned.json",
     )
+
+
+def _pending_indices(state: Mapping) -> dict:
+    """Opaque queue selectors, never source text or automatically selected mappings."""
+    work = state["workbook"]
+    return {
+        "financial": [
+            i for i, row in enumerate(work["financial_source_rows"])
+            if row["classification"] == "UNRESOLVED"
+            or (row["classification"] == "FORBIDDEN" and not row["destinations"])
+        ],
+        "physical": [
+            i for i, row in enumerate(work["physical_binding_decisions"])
+            if row["qualified_table"] is None
+        ],
+        "identity": [0] if not all(work.get(k) for k in _IDENTITY_FIELDS) else [],
+    }
 
 
 def _private_audit_path(session: Path) -> Path:
@@ -303,6 +320,7 @@ class PrivateG5OwnerReviewService:
                 return _response(200,{
                     "status":"unapproved",
                     "counts":counts(state),
+                    "pending_indices":_pending_indices(state),
                     "unsigned_exported":all(f.is_file() and not f.is_symlink() for f in _unsigned_paths(self.config.packet)),
                     "identity":{key:state["workbook"][key] for key in _IDENTITY_FIELDS},
                     "revision":revision,
@@ -326,7 +344,8 @@ class PrivateG5OwnerReviewService:
                         return _deny(404,"G5_REVIEW_ITEM_NOT_FOUND")
                     return _response(200,{
                         "status":"unapproved","kind":"identity","index":0,
-                        "source":{"authenticated_reviewer_id":actor_id},
+                        "source":{"authenticated_reviewer_id":actor_id,
+                                  "authenticated_tenant_id":self.config.expected_tenant_id},
                         "decision":{key:state["workbook"][key] for key in _IDENTITY_FIELDS},
                         "revision":revision,"accounting_approved":False,
                     })
@@ -381,8 +400,14 @@ class PrivateG5OwnerReviewService:
                 if index is None:return _deny(404,"G5_REVIEW_ITEM_NOT_FOUND")
                 if set(decision)!={"classification","destinations"}:
                     return _deny(400,"G5_REVIEW_FINANCIAL_SHAPE_INVALID")
+                destinations=decision["destinations"]
+                if not isinstance(destinations,list) or any(
+                    not isinstance(d,Mapping) or not isinstance(d.get("collection"),str)
+                    or d["collection"] not in DESTINATIONS for d in destinations
+                ):
+                    return _deny(400,"G5_REVIEW_UNKNOWN_CANONICAL_COLLECTION")
                 rows[index]["classification"]=decision["classification"]
-                rows[index]["destinations"]=decision["destinations"]
+                rows[index]["destinations"]=destinations
             elif kind=="physical":
                 rows=updated["workbook"]["physical_binding_decisions"]
                 index=_int(payload["index"],len(rows))
@@ -436,6 +461,10 @@ class PrivateG5OwnerReviewService:
                 _,_,baseline,latest=self._load()
                 if _sha(latest)!=revision or baseline!=template:
                     return _deny(409,"G5_REVIEW_STALE_REVISION")
+                # Export leaves the revision unchanged and can finish between
+                # the outer check and acquisition of this decision's lock.
+                if any(f.exists() or f.is_symlink() for f in _unsigned_paths(self.config.packet)):
+                    return _deny(409,"G5_REVIEW_EXPORTED_DRAFT_IMMUTABLE")
                 seq=_verify_audit(_private_audit_path(self.config.session),revision)
                 next_revision=_sha(updated)
                 event={
@@ -453,6 +482,7 @@ class PrivateG5OwnerReviewService:
                 return _response(200,{
                     "status":"draft_saved","revision":next_revision,
                     "audit_sequence":seq+1,"counts":counts(updated),
+                    "pending_indices":_pending_indices(updated),
                     "accounting_approved":False,
                     "context_activated":False,"sql_executed":False,
                 })
