@@ -352,6 +352,15 @@ def test_tty_edit_blocks_if_web_review_audit_exists_without_clearing_history():
         assert audit.exists()
         status=start(files,session,status_only=True)
         assert status["financial_classified"]==0
+        try:
+            start(files,session,status_only=True,export_paths=(
+                root/"unsigned-worksheet.json",root/"unsigned-remap.json",
+            ))
+        except FinancialReviewBlocked as blocked:
+            assert "G5_OWNER_REVIEW_HTTP_AUDIT_ACTIVE_USE_PRODUCT" in str(blocked)
+        else:
+            raise AssertionError("TTY exported during active BFF audit")
+        assert not (root/"unsigned-worksheet.json").exists()
 
 
 if __name__=="__main__":

@@ -7,7 +7,7 @@ The backend enforces owner identity and differing preparer/reviewer,
 audit receipt, optimistic revision, and one-time *UNSIGNED* export
 of two private 0600 files once all 77 financial rows and 48 P3
 bindings are materially resolved. API never approves a financial
-mapping or executes SQL. No TTY edits after web audit exists.
+mapping or executes SQL. No TTY edits or exports after web audit exists (status remains read-only).
 Real sealed G5 read-only verification: ASGI status/individual financial
 and physical entry HTTP 200, cross-tenant 403, session unchanged.
 

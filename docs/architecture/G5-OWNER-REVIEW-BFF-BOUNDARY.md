@@ -19,8 +19,8 @@ is available via this API. Financial signoff and canonical-context
 compilation remain **separate**.
 
 The TTY disallows editing a session once the BFF audit journal exists,
-preventing untracked cross-channel overwrite (TTY status/export remain
-read-only). The standalone private ASGI ingress now accepts the new
+preventing untracked cross-channel overwrite (TTY status remains
+read-only; TTY edit and export are forbidden after web audit starts). The standalone private ASGI ingress now accepts the new
 `export-unsigned` POST route and `identity` item kind. The backend
 independently pins both tenant AND allowed actor. Production use still
 requires a separate secure TLS/private ingress and explicit rollout.

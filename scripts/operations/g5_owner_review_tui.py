@@ -498,6 +498,11 @@ def open_review(*, manifest_path: Path, source_version: str,
         state = base
     validate_state(state, base, physical)
     if export_paths is not None:
+        # The web API alone owns exported-draft audit receipts once its
+        # journal is present. Never bypass its lock/immutability via TTY.
+        audit_path=session_path.with_name(session_path.name+".audit.jsonl")
+        if audit_path.exists() or audit_path.is_symlink():
+            deny("G5_OWNER_REVIEW_HTTP_AUDIT_ACTIVE_USE_PRODUCT")
         if not status_only or not session_path.exists():
             deny("G5_OWNER_REVIEW_EXPORT_SESSION_REQUIRED")
         export_unsigned_draft(
