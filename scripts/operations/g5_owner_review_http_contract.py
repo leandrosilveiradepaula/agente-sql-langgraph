@@ -205,8 +205,12 @@ class PrivateG5OwnerReviewService:
         # Reproduce it from authenticated originals on every read, not from
         # a caller-supplied path or a cached/altered suggestion.
         root = self.config.packet.parent
-        path = root / "g5-semantic-mapping-proposal-unapproved-v2.json"
+        path = root / "g5-semantic-mapping-proposal-unapproved-v3.json"
         policy = "postgres_unquoted_lowercase_candidate"
+        joins = True
+        if not path.exists() and not path.is_symlink():
+            path = root / "g5-semantic-mapping-proposal-unapproved-v2.json"
+            joins = False
         if not path.exists() and not path.is_symlink():
             path = root / "g5-semantic-mapping-proposal-unapproved-v1.json"
             policy = "exact"
@@ -215,7 +219,7 @@ class PrivateG5OwnerReviewService:
         private_file_location(path,path.parent,exists=True)
         stored=private_json(path)
         expected=mapping_proposal(packet,private_bytes(self.config.p3,3_000_000),
-                                  stored.get("source_roles"),identifier_policy=policy)
+                                  stored.get("source_roles"),identifier_policy=policy,include_join_candidates=joins)
         expected["packet_plaintext_sha256"]=state["packet_plaintext_sha256"]
         if stored!=expected:
             raise FinancialReviewBlocked("G5_REVIEW_PROPOSAL_CHANGED")
