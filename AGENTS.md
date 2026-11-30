@@ -1,3 +1,19 @@
+## 30/11/2026 — Real private source proposals exist; not accounting signoff
+
+Use the private mapping proposal produced in the VPS custody directory by
+`scripts/operations/g5_prepare_semantic_mapping_proposals.py`: 77 real
+records, 48 original bindings, 37 unique metadata-supported options and
+11 unresolved matches, 76 source-active and one source-inactive. Never
+re-extract G5/P3, auto-select these options, assume accounting equivalence,
+copy withheld rules/SQL hints into generator prompts, or activate context.
+All 125 item reads passed in the unmounted review service on the real
+sealed source; no decisions recorded. The owner can see these proposals
+via the protected Product review once separately deployed. Continue actual
+semantic externalization and real novel-question parity; no more duplicate
+inventory tools. OFFICIAL=n8n; SHADOW=LangGraph; SQL real=false.
+
+---
+
 ## 30/11/2026 — G5 owner review identity and unsigned export (Shadow unchanged)
 
 Block1 browser review gap closed **in code only**: Product BFF can
