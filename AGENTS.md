@@ -1,3 +1,21 @@
+## 30/11/2026 — Canonical authoring draft exists; stop repeating discovery
+
+Real private `g5-canonical-authoring-draft-private.json` (0600, SHA-256
+`84425799fee4f8e350c2a2ac45f75c6019a40bce0fa9b0b547dc02316975b8fe`) has
+75/77 canonical field options, two unresolved table rows, and two
+metric-bearing scope options. Verified all 68 published n8n nodes and 78
+edges read-only. The five absent column references have no literal hits in
+reachable node text, but three are referenced by two active source rules;
+one rule overlaps both metric scopes. Never infer obsolescence or accounting
+meaning from lexical evidence. Raw definitions stay in private human-review
+material; no candidate selected or approved, no canonical context activated.
+Do not redo inventory or build another equivalent proposal. Next: resolve
+the material financial decisions with the owner through local private review
+or separately authorized Product review, then approved canonical context and
+real novel-question proof. OFFICIAL=n8n; SHADOW=LangGraph; real SQL=false.
+
+---
+
 ## 30/11/2026 — Physical reconciliation 46/48; 12 declared join proposals
 
 The real G5/P3 private v3 proposal now has 6/8 full-shape table candidates
