@@ -1,3 +1,39 @@
+## 30/11/2026 — Physical reconciliation and declared join candidates on real G5/P3
+
+The real authenticated source yielded 46/48 unique physical metadata candidates
+after explicit PostgreSQL identifier-folding analysis: 6/8 table declarations
+and 40/40 alias references. Nine of the eleven previous gaps were identifier
+case differences (one table, eight aliases). This is a *candidate*, not a
+statement that original SQL used unquoted identifiers. Preserve exact v1
+evidence and the v2 comparison; reject ambiguous quoted/unquoted spellings,
+collisions, incompatible types and unrelated table substitutions.
+
+Two table declarations still lack a full physical shape. Their best
+same-named options lack three and two columns respectively; four of these
+five column references are absent across the authenticated P3 inventory,
+and one is present only outside that table. Do not infer its business
+meaning or alter schema/permissions. New source/owner evidence is needed.
+
+All 12 original declared equality joins yielded one same-schema pair of
+physical endpoints with equal data types. Six have both complete table-shape
+candidates; six remain dependent on incomplete tables. Both alias orientations
+are considered; only literal endpoints, never SQL fragments, are projected.
+No cardinality or accounting equivalence inferred. Additional predicates,
+unknown declarations and incompatible types remain unresolved.
+
+Private actual output `g5-semantic-mapping-proposal-unapproved-v3.json`
+0600, SHA-256 `296b323f7ce53c7c1adc11420b29c7cedeabeb347cc83d347b037f7f1ddcd1b7`.
+All 77 financial and 48 physical item reads reproduced the proposal on VPS,
+without writing review decisions. 7/7 mapping regressions, 15/15 HTTP
+regressions, hardcode/secret scans PASS at `cb58d589`. No data content sent
+to GitHub; no SQL, LLM, activation, deployment or n8n changes. The existing
+Product review displays the proposals when deployed. All 77 classifications
+and 48 selections remain unapproved, and first real financial capability
+proof is still pending. Do not repeat inventory or treat proposal count as
+financial parity. OFFICIAL=n8n; SHADOW=LangGraph; real SQL=false.
+
+---
+
 ## 30/11/2026 — Real G5/P3 mapping proposals produced, not approved
 
 Executed the offline projection of the actual authenticated G5 and original
