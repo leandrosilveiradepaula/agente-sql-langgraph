@@ -29,6 +29,7 @@ from scripts.operations.g5_owner_review_tui import (
     private_file_location, validate_state,
 )
 from scripts.operations.g5_p3_original_physical_worklist import physical_index
+from scripts.operations.g5_prepare_semantic_mapping_proposals import proposal as mapping_proposal
 from scripts.operations.g5_targeted_financial_review_offline import (
     select_verified_seal, verify_decrypted_packet,
 )
@@ -198,6 +199,27 @@ class PrivateG5OwnerReviewService:
         validate_state(state,template,physical)
         _verify_audit(_private_audit_path(config.session),_sha(state))
         return packet,physical,template,state
+
+    def _proposal_item(self, packet: Mapping, state: Mapping, item: Mapping):
+        # Optional private artifact created by the separate proposal CLI.
+        # Reproduce it from authenticated originals on every read, not from
+        # a caller-supplied path or a cached/altered suggestion.
+        path = self.config.packet.parent / "g5-semantic-mapping-proposal-unapproved-v1.json"
+        if not path.exists() and not path.is_symlink():
+            return None
+        private_file_location(path,path.parent,exists=True)
+        stored=private_json(path)
+        expected=mapping_proposal(packet,private_bytes(self.config.p3,3_000_000),
+                                  stored.get("source_roles"))
+        expected["packet_plaintext_sha256"]=state["packet_plaintext_sha256"]
+        if stored!=expected:
+            raise FinancialReviewBlocked("G5_REVIEW_PROPOSAL_CHANGED")
+        matches=[r for r in expected["records"]
+                 if r["source_collection"]==item["collection"]
+                 and r["source_row_sha256"]==item["source_row_sha256"]]
+        if len(matches)!=1:
+            raise FinancialReviewBlocked("G5_REVIEW_PROPOSAL_REFERENCE_INVALID")
+        return matches[0]
 
     def _authorize(self,headers: Mapping[str,str],actor_id: str) -> bool:
         config=self.config
@@ -379,6 +401,7 @@ class PrivateG5OwnerReviewService:
                 return _response(200,{
                     "status":"unapproved","kind":kind,"index":index,
                     "source":original,"decision":item,"revision":revision,
+                    "mapping_proposal_unapproved":self._proposal_item(packet,state,item),
                     "accounting_approved":False,
                 })
             if any(f.exists() or f.is_symlink() for f in _unsigned_paths(self.config.packet)):
