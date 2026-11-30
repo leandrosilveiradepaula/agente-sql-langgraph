@@ -22,6 +22,7 @@ _ROUTES = frozenset({
     "/v1/internal/g5-owner-review/status",
     "/v1/internal/g5-owner-review/item",
     "/v1/internal/g5-owner-review/decision",
+    "/v1/internal/g5-owner-review/export-unsigned",
 })
 _MAX_BODY = 8192
 _MAX_HEADERS = 20
@@ -143,7 +144,7 @@ class G5ReviewAsgiApplication:
                     return _deny(400,"G5_REVIEW_ITEM_QUERY_INVALID")
                 vals=dict(pairs)
                 if (
-                    vals["kind"] not in ("financial","physical")
+                    vals["kind"] not in ("financial","physical","identity")
                     or not vals["index"].isascii() or not vals["index"].isdigit()
                     or len(vals["index"])>6 or int(vals["index"])>100000
                     or (len(vals["index"])>1 and vals["index"][0]=="0")

@@ -1,3 +1,44 @@
+## 30/11/2026 — Completion of the private unsigned-review workflow (NOT activated)
+
+New verified, disabled-by-default steps close a functional gap in the
+owner review: beyond the 77 financial source records and 48 physical bindings,
+the Product UI can now explicitly record **tenant identity, semantic agent
+version, technical preparer, authenticated reviewer, and 64-digit canonical
+context fingerprint**. The backend pins tenant and reviewer to server-controlled
+configuration and the real actor ID, refuses preparer==reviewer, and
+validates state via existing provenance/contract checks.
+
+After ALL records, destinations, physical bindings and identifiers are
+reviewed, the owner can explicitly request a one-time **UNSIGNED** export.
+Only two fixed 0600 local files are created; the operation locks the private
+session, checks optimistic revision and writes the same two-phase audit
+receipt. Files remain private on the VPS, are never returned to the
+browser, and further edits are blocked after export. Neither approval
+signature, model context activation, financial SELECT nor n8n publishing
+is available via this API. Financial signoff and canonical-context
+compilation remain **separate**.
+
+The TTY disallows editing a session once the BFF audit journal exists,
+preventing untracked cross-channel overwrite (TTY status/export remain
+read-only). The standalone private ASGI ingress now accepts the new
+`export-unsigned` POST route and `identity` item kind. The backend
+independently pins both tenant AND allowed actor. Production use still
+requires a separate secure TLS/private ingress and explicit rollout.
+
+**Real-source read-only evidence, on VPS 30/11/2026:**
+sealed G5 version verified, 77/77 source rows and 48 P3 references;
+ASGI GET status and single real financial/physical entries HTTP 200;
+another tenant HTTP 403; no session file created, no source content
+printed to GitHub or assistant, no business decisions made. This is
+genuine PRIVATE READ behavior, *not* an active Product integration,
+sign-off, live Gemini parity or approved finance execution.
+
+Do not merge the two draft PRs or enable the feature without the
+operator's explicit human gates. OFFICIAL=n8n; SHADOW=LangGraph;
+`LANGGRAPH_ALLOW_REAL_SQL_EXECUTION=false`.
+
+---
+
 ## 14/11/2026 — ASGI transport contract implemented, NOT mounted or deployed
 
 A companion transport adapter now exists at

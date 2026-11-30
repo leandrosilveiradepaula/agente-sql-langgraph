@@ -1,3 +1,18 @@
+## 30/11/2026 — Real G5 read proof + review workflow completion in draft PRs
+
+The sealed 77-source and 48-physical G5/P3 corpus is VERIFIED
+readable via the feature-off, ASGI in-process private handler on
+VPS (200 for status/items, 403 wrong tenant, no session writes,
+no output of financial content). Added missing owner identity,
+reviewer/tenant pin and one-time auditable export of UNSIGNED
+workbook + physical rationale to root-only 0600 files, not browser.
+Product Next.js PR #44 includes explicit identity fields and unsigned
+export action; LangGraph PR #233 includes the validated backend.
+No service mounting, deployment, SQL, context activation, n8n edit,
+financial signoff or merge. Shadow remains read-only disabled.
+
+---
+
 ## 14/11/2026 — G5 review transport code ready, operational activation gated
 
 Built `scripts/operations/g5_owner_review_asgi.py`, no-network unmounted

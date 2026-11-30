@@ -16,7 +16,7 @@ from testar_g5_p3_original_physical_worklist import inputs
 TOKEN="a"*48
 
 
-def setup(root: Path, *, alt=False, enabled=True):
+def setup(root: Path, *, alt=False, enabled=True, actor="admin_synthetic"):
     files, packet, p3 = inputs(root, alternate=alt)
     config=ReviewConfig(
         manifest=files["manifest"],version_sha256=files["version"],
@@ -24,7 +24,7 @@ def setup(root: Path, *, alt=False, enabled=True):
         session=root/"owner-review-session.json",
         s2s_token=TOKEN, expected_tenant_id=(
             "synthetic_tenant_b" if alt else "synthetic_tenant_a"
-        ), enabled=enabled,
+        ), expected_actor_id=actor, enabled=enabled,
     )
     return PrivateG5OwnerReviewService(config),files
 
@@ -34,12 +34,13 @@ def req(service,kind="status", *,payload=None, auth=True,actor="admin_synthetic"
         "status":"/v1/internal/g5-owner-review/status",
         "item":"/v1/internal/g5-owner-review/item",
         "decision":"/v1/internal/g5-owner-review/decision",
+        "export":"/v1/internal/g5-owner-review/export-unsigned",
     }
     headers={"x-g5-product-role":"admin",
              "x-g5-product-tenant":service.config.expected_tenant_id}
     if auth:headers["Authorization"]="Bearer "+TOKEN
     result=service.handle(
-        method="POST" if kind=="decision" else "GET",path=paths[kind],
+        method="POST" if kind in ("decision","export") else "GET",path=paths[kind],
         headers=headers,actor_id=actor,request=payload,
     )
     return result, json.loads(result["body"])
@@ -234,6 +235,129 @@ def test_non_posix_rejects_private_file_access_even_for_valid_service_token():
         assert result["status_code"]==409
         assert body["status"]=="blocked"
         assert body["sql_executed"] is False
+        assert not s.config.session.exists()
+
+
+def test_real_owner_identity_requires_tenant_and_actor_without_autoapproval():
+    if os.name!="posix":return
+    with TemporaryDirectory() as d:
+        s,_=setup(Path(d),enabled=True)
+        _,status=req(s)
+        result,item=req(s,"item",payload={"kind":"identity","index":0})
+        assert result["status_code"]==200
+        assert item["source"]["authenticated_reviewer_id"]=="admin_synthetic"
+        assert item["decision"]["tenant_id"] is None
+        fields={
+            "tenant_id":s.config.expected_tenant_id,
+            "semantic_agent_version":"tenant-approved-v2",
+            "prepared_by":"engineer_draft", "reviewer_id":"admin_synthetic",
+            "context_fingerprint":"f"*64,
+        }
+        shape={"kind":"identity","index":0,"expected_revision":status["revision"],"decision":fields}
+        for bad in (
+            {**fields,"tenant_id":"other_tenant"},
+            {**fields,"reviewer_id":"other_actor"},
+            {**fields,"prepared_by":"admin_synthetic"},
+            {**fields,"context_fingerprint":"not-a-fingerprint"},
+        ):
+            result,_=req(s,"decision",payload={**shape,"decision":bad})
+            assert result["status_code"] in (400,403,409)
+            assert not s.config.session.exists()
+        ok,body=req(s,"decision",payload=shape)
+        assert ok["status_code"]==200,body
+        assert body["status"]=="draft_saved"
+        assert body["accounting_approved"] is False
+        assert body["sql_executed"] is False
+        _,status=req(s)
+        assert status["identity"]==fields
+        replay,_=req(s,"decision",payload=shape)
+        assert replay["status_code"]==409
+        assert len(_private_audit_path(s.config.session).read_text().splitlines())==2
+
+
+def test_browser_only_completed_review_can_export_unsigned_once_without_approval():
+    if os.name!="posix":return
+    with TemporaryDirectory() as d:
+        root=Path(d)
+        s,_=setup(root)
+        _,initial=req(s)
+        incomplete,_=req(s,"export",payload={"expected_revision":initial["revision"]})
+        assert incomplete["status_code"]==409
+        assert not s.config.session.exists()
+        _,financial=req(s,"decision",payload={
+            "kind":"financial","index":0,
+            "expected_revision":initial["revision"],
+            "decision":{"classification":"STRUCTURAL","destinations":[]},
+        })
+        assert financial["status"]=="draft_saved"
+        _,record=req(s,"item",payload={"kind":"physical","index":0})
+        source=record["decision"]
+        matched=[
+            entry for entry in source["physical_options_unapproved"]
+            if source["source_column"] is None or any(
+                c["name"]==source["source_column"] for c in entry["columns"]
+            )
+        ]
+        assert matched
+        dest=matched[0]["qualified_table"]
+        is_remap=(
+            source["source_table"]!=dest.split(".")[1] or
+            (source["source_schema"] and source["source_schema"]!=dest.split(".")[0])
+        )
+        _,physical=req(s,"decision",payload={
+            "kind":"physical","index":0,
+            "expected_revision":financial["revision"],
+            "decision":{"qualified_table":dest,
+                        "target_column":source["source_column"],
+                        "review_rationale":"Synthetic owner-attested mapping" if is_remap else None},
+        })
+        assert physical["status"]=="draft_saved"
+        _,identity=req(s,"decision",payload={
+            "kind":"identity","index":0,
+            "expected_revision":physical["revision"],
+            "decision":{
+                "tenant_id":s.config.expected_tenant_id,
+                "semantic_agent_version":"synthetic-v1",
+                "prepared_by":"synthetic_mapper",
+                "reviewer_id":"admin_synthetic",
+                "context_fingerprint":"f"*64,
+            },
+        })
+        assert identity["status"]=="draft_saved"
+        stale,_=req(s,"export",payload={"expected_revision":initial["revision"]})
+        assert stale["status_code"]==409
+        ok,result=req(s,"export",payload={"expected_revision":identity["revision"]})
+        assert ok["status_code"]==200,result
+        assert result["status"]=="unsigned_exported"
+        assert result["accounting_approved"] is False
+        assert result["sql_executed"] is False
+        assert result["context_activated"] is False
+        workbook=root/"g5-owner-completed-worksheet-unsigned.json"
+        remap=root/"g5-owner-completed-remap-unsigned.json"
+        assert all(f.is_file() for f in (workbook,remap))
+        assert all(stat.S_IMODE(f.stat().st_mode)==0o600 for f in (workbook,remap))
+        assert json.loads(workbook.read_text())["accounting_approved"] is False
+        assert len(_private_audit_path(s.config.session).read_text().splitlines())==8
+        _,status=req(s)
+        assert status["unsigned_exported"] is True
+        replay,_=req(s,"export",payload={"expected_revision":identity["revision"]})
+        assert replay["status_code"]==409
+        edit,_=req(s,"decision",payload={
+            "kind":"financial","index":0,
+            "expected_revision":identity["revision"],
+            "decision":{"classification":"UNRESOLVED","destinations":[]},
+        })
+        assert edit["status_code"]==409
+
+
+def test_unsigned_export_denies_other_actor_without_creation():
+    if os.name!="posix":return
+    with TemporaryDirectory() as d:
+        s,_=setup(Path(d))
+        _,status=req(s)
+        result,_=req(s,"export",actor="other-admin",
+                     payload={"expected_revision":status["revision"]})
+        assert result["status_code"]==403
         assert not s.config.session.exists()
 
 

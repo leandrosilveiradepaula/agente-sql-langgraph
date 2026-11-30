@@ -339,6 +339,21 @@ def test_next_review_advances_past_business_row_waiting_for_context():
         assert stat.S_IMODE(session.stat().st_mode)==0o600
 
 
+def test_tty_edit_blocks_if_web_review_audit_exists_without_clearing_history():
+    if os.name != "posix":return
+    with TemporaryDirectory() as folder:
+        root=Path(folder)
+        files,packet,p3,state,physical,session=fixture(root)
+        audit=session.with_name(session.name+".audit.jsonl")
+        audit.write_text('{"status":"synthetic-test-audit"}\n')
+        audit.chmod(0o600)
+        refused(lambda: start(files,session,tty=FakeTTY("f\ns\nq\n")))
+        assert not session.exists()
+        assert audit.exists()
+        status=start(files,session,status_only=True)
+        assert status["financial_classified"]==0
+
+
 if __name__=="__main__":
     cases=sorted((k,v) for k,v in globals().items()
                  if k.startswith("test_") and callable(v))

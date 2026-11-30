@@ -51,7 +51,7 @@ def run(app, *, path="/v1/internal/g5-owner-review/status", method="GET",
 
 def test_disabled_adapter_no_private_files_touched():
     with TemporaryDirectory() as path:
-        service,files=setup(Path(path),enabled=False)
+        service,files=setup(Path(path),enabled=False,actor="synthetic_user")
         app=G5ReviewAsgiApplication(service.config)
         code,body,_=run(app)
         assert code==404 and body["error"]=="G5_REVIEW_DISABLED"
@@ -62,7 +62,7 @@ def test_status_and_item_through_exact_product_transport_two_tenants():
     if os.name!="posix":return
     for alt in (False,True):
         with TemporaryDirectory() as path:
-            service,files=setup(Path(path),alt=alt)
+            service,files=setup(Path(path),alt=alt,actor="synthetic_user")
             app=G5ReviewAsgiApplication(service.config)
             code,status,wire=run(app)
             assert code==200 and status["status"]=="unapproved"
@@ -84,7 +84,7 @@ def test_status_and_item_through_exact_product_transport_two_tenants():
 def test_post_explicit_draft_write_then_old_revision_is_blocked():
     if os.name!="posix":return
     with TemporaryDirectory() as path:
-        service,files=setup(Path(path))
+        service,files=setup(Path(path),actor="synthetic_user")
         app=G5ReviewAsgiApplication(service.config)
         _,initial,_=run(app)
         data={
@@ -109,7 +109,7 @@ def test_post_explicit_draft_write_then_old_revision_is_blocked():
 def test_malformed_queries_duplicates_and_untrusted_methods_fail_closed():
     if os.name!="posix":return
     with TemporaryDirectory() as path:
-        service,files=setup(Path(path))
+        service,files=setup(Path(path),actor="synthetic_user")
         app=G5ReviewAsgiApplication(service.config)
         base="/v1/internal/g5-owner-review/item"
         for query in (
@@ -135,7 +135,7 @@ def test_malformed_queries_duplicates_and_untrusted_methods_fail_closed():
 def test_insecure_transport_bodies_and_unapproved_input_never_commit():
     if os.name!="posix":return
     with TemporaryDirectory() as path:
-        service,files=setup(Path(path))
+        service,files=setup(Path(path),actor="synthetic_user")
         app=G5ReviewAsgiApplication(service.config)
         code,body,_=run(app,scheme="http")
         assert code==403
@@ -157,7 +157,7 @@ def test_insecure_transport_bodies_and_unapproved_input_never_commit():
 def test_duplicate_json_keys_are_rejected_before_financial_draft_write():
     if os.name!="posix":return
     with TemporaryDirectory() as path:
-        service,files=setup(Path(path))
+        service,files=setup(Path(path),actor="synthetic_user")
         app=G5ReviewAsgiApplication(service.config)
         _,current,_=run(app)
         body=(
@@ -174,7 +174,7 @@ def test_duplicate_json_keys_are_rejected_before_financial_draft_write():
 def test_chunked_post_rejected_for_extra_non_json_fields():
     if os.name!="posix":return
     with TemporaryDirectory() as path:
-        service,files=setup(Path(path))
+        service,files=setup(Path(path),actor="synthetic_user")
         app=G5ReviewAsgiApplication(service.config)
         _,initial,_=run(app)
         data=json.dumps({
@@ -186,6 +186,27 @@ def test_chunked_post_rejected_for_extra_non_json_fields():
         code,body,_=run(app,path="/v1/internal/g5-owner-review/decision",
             method="POST",chunks=[data[:35],data[35:]])
         assert code==400
+        assert not service.config.session.exists()
+
+
+def test_identity_and_unsigned_export_asgi_wire_never_auto_approves():
+    if os.name!="posix":return
+    with TemporaryDirectory() as path:
+        service,_=setup(Path(path),actor="synthetic_user")
+        app=G5ReviewAsgiApplication(service.config)
+        route="/v1/internal/g5-owner-review/item"
+        code,item,_=run(app,path=route,query=b"kind=identity&index=0")
+        assert code==200 and item["source"]["authenticated_reviewer_id"]=="synthetic_user"
+        assert item["decision"]["tenant_id"] is None
+        export="/v1/internal/g5-owner-review/export-unsigned"
+        code,body,_=run(app,path=export,method="POST",
+            body=json.dumps({"expected_revision":item["revision"]}).encode())
+        assert code==409 and body["sql_executed"] is False
+        code,body,_=run(app,path=export,method="POST",
+            body=json.dumps({"expected_revision":item["revision"],"accounting_approved":True}).encode())
+        assert code==400
+        code,body,_=run(app,path=export,method="GET")
+        assert code==404
         assert not service.config.session.exists()
 
 

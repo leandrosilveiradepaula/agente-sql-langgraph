@@ -1,3 +1,24 @@
+## 30/11/2026 — G5 owner review identity and unsigned export (Shadow unchanged)
+
+Block1 browser review gap closed **in code only**: Product BFF can
+validate server-pinned operator/tenant and receive explicit tenant,
+semantic-version, context-fingerprint, preparer and reviewer identity.
+The backend enforces owner identity and differing preparer/reviewer,
+audit receipt, optimistic revision, and one-time *UNSIGNED* export
+of two private 0600 files once all 77 financial rows and 48 P3
+bindings are materially resolved. API never approves a financial
+mapping or executes SQL. No TTY edits after web audit exists.
+Real sealed G5 read-only verification: ASGI status/individual financial
+and physical entry HTTP 200, cross-tenant 403, session unchanged.
+
+All of this is UNMOUNTED and feature OFF. Product PR #44 and LangGraph
+PR #233 remain unmerged. User is the responsible financial authority;
+do not demand a second person, but never fabricate their review
+decisions or cryptographic receipt. Final Block1 pending actual
+77/48 decisions, authorized canonical context and real shadow parity.
+
+---
+
 ## 14/11/2026 — Disabled G5 review ASGI bridge (NOT mounted)
 
 Completed pure ASGI ingress `g5_owner_review_asgi.py` for the existing

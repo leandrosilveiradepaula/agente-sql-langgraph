@@ -505,6 +505,12 @@ def open_review(*, manifest_path: Path, source_version: str,
             output_workbook=export_paths[0], output_remap=export_paths[1],
         )
     if not status_only:
+        # After Product BFF starts the two-phase audit journal, the TTY
+        # must not mutate the same state without writing matching receipts.
+        # Status and unsigned export remain available read-only.
+        audit_path=session_path.with_name(session_path.name+".audit.jsonl")
+        if audit_path.exists() or audit_path.is_symlink():
+            deny("G5_OWNER_REVIEW_HTTP_AUDIT_ACTIVE_USE_PRODUCT")
         if tty is None:
             deny("G5_OWNER_REVIEW_INTERACTIVE_TTY_REQUIRED")
         lock_path = private_dir / ".g5-owner-review.lock"

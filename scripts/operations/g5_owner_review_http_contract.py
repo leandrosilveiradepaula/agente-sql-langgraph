@@ -25,8 +25,8 @@ from typing import Any, Mapping
 
 from scripts.operations.g5_financial_crosswalk_review import FinancialReviewBlocked
 from scripts.operations.g5_owner_review_tui import (
-    atomic_private_update, counts, initial_state, private_file_location,
-    validate_state,
+    atomic_private_update, counts, export_unsigned_draft, initial_state,
+    private_file_location, validate_state,
 )
 from scripts.operations.g5_p3_original_physical_worklist import physical_index
 from scripts.operations.g5_targeted_financial_review_offline import (
@@ -41,6 +41,8 @@ _SHA = re.compile(r"[0-9a-f]{64}\Z")
 _STATUS = "/v1/internal/g5-owner-review/status"
 _ITEM = "/v1/internal/g5-owner-review/item"
 _DECISION = "/v1/internal/g5-owner-review/decision"
+_EXPORT = "/v1/internal/g5-owner-review/export-unsigned"
+_IDENTITY_FIELDS = ("tenant_id","semantic_agent_version","prepared_by","reviewer_id","context_fingerprint")
 
 
 @dataclass(frozen=True)
@@ -52,6 +54,7 @@ class ReviewConfig:
     session: Path
     s2s_token: str
     expected_tenant_id: str = ""
+    expected_actor_id: str = ""
     enabled: bool = False
 
 
@@ -87,6 +90,13 @@ def _int(value: object, maximum: int) -> int | None:
 
 def _headers(raw: Mapping[str, str]) -> dict[str, str]:
     return {str(k).casefold(): str(v) for k,v in raw.items()}
+
+
+def _unsigned_paths(packet: Path) -> tuple[Path, Path]:
+    return (
+        packet.parent / "g5-owner-completed-worksheet-unsigned.json",
+        packet.parent / "g5-owner-completed-remap-unsigned.json",
+    )
 
 
 def _private_audit_path(session: Path) -> Path:
@@ -178,6 +188,9 @@ class PrivateG5OwnerReviewService:
             not config.enabled or
             not isinstance(config.expected_tenant_id,str)
             or not _ID.fullmatch(config.expected_tenant_id)
+            or not isinstance(config.expected_actor_id,str)
+            or not _ID.fullmatch(config.expected_actor_id)
+            or actor_id != config.expected_actor_id
             or not isinstance(config.s2s_token,str) or len(config.s2s_token)<32 or
             len(config.s2s_token)>512 or not _ID.fullmatch(actor_id)
         ):
@@ -206,21 +219,92 @@ class PrivateG5OwnerReviewService:
             return _deny(404,"G5_REVIEW_DISABLED")
         if not self._authorize(headers,actor_id):
             return _deny(403,"G5_REVIEW_FORBIDDEN")
-        if method not in ("GET","POST") or path not in (_STATUS,_ITEM,_DECISION):
+        if method not in ("GET","POST") or path not in (_STATUS,_ITEM,_DECISION,_EXPORT):
             return _deny(404,"G5_REVIEW_ROUTE_NOT_FOUND")
-        if path==_DECISION and method!="POST":
+        if path in (_DECISION,_EXPORT) and method!="POST":
             return _deny(405,"G5_REVIEW_METHOD_INVALID")
-        if path!=_DECISION and method!="GET":
+        if path not in (_DECISION,_EXPORT) and method!="GET":
             return _deny(405,"G5_REVIEW_METHOD_INVALID")
         try:
             packet,physical,template,state=self._load()
             revision=_sha(state)
+            if path==_EXPORT:
+                submitted=request if isinstance(request,Mapping) else {}
+                if set(submitted)!={"expected_revision"} or (
+                    not isinstance(submitted["expected_revision"],str)
+                    or not _SHA.fullmatch(submitted["expected_revision"])
+                ):
+                    return _deny(400,"G5_REVIEW_EXPORT_SHAPE_INVALID")
+                if submitted["expected_revision"]!=revision:
+                    return _deny(409,"G5_REVIEW_STALE_REVISION")
+                if os.name!="posix" or fcntl is None:
+                    return _deny(503,"G5_REVIEW_POSIX_REQUIRED")
+                private_dir=self.config.packet.parent
+                lock_path=private_dir/".g5-owner-review.lock"
+                if lock_path.is_symlink():
+                    return _deny(409,"G5_REVIEW_LOCK_UNSAFE")
+                fd=os.open(str(lock_path),os.O_RDWR|os.O_CREAT|
+                           getattr(os,"O_NOFOLLOW",0),0o600)
+                try:
+                    if stat.S_IMODE(os.fstat(fd).st_mode)!=0o600:
+                        return _deny(409,"G5_REVIEW_LOCK_UNSAFE")
+                    fcntl.flock(fd,fcntl.LOCK_EX|fcntl.LOCK_NB)
+                    _,_,baseline,latest=self._load()
+                    if _sha(latest)!=revision or baseline!=template:
+                        return _deny(409,"G5_REVIEW_STALE_REVISION")
+                    workbook=latest["workbook"]
+                    if (
+                        not self.config.session.exists()
+                        or workbook["tenant_id"]!=self.config.expected_tenant_id
+                        or workbook["reviewer_id"]!=actor_id
+                        or workbook["prepared_by"]==actor_id
+                    ):
+                        return _deny(409,"G5_REVIEW_EXPORT_IDENTITY_INVALID")
+                    exported=_unsigned_paths(self.config.packet)
+                    if any(f.exists() or f.is_symlink() for f in exported):
+                        return _deny(409,"G5_REVIEW_EXPORT_ALREADY_EXISTS")
+                    totals=counts(latest)
+                    if (
+                        totals["financial_total"]!=totals["financial_classified"]
+                        or totals["financial_destinations_needed"]!=0
+                        or totals["physical_total"]!=totals["physical_selected"]
+                        or not all(workbook.get(k) is not None for k in _IDENTITY_FIELDS)
+                    ):
+                        return _deny(409,"G5_REVIEW_EXPORT_INCOMPLETE")
+                    seq=_verify_audit(_private_audit_path(self.config.session),revision)
+                    event={
+                        "status":"prepared","kind":"export_unsigned","index":0,
+                        "actor_id":actor_id,"prev_revision":revision,
+                        "next_revision":revision,
+                        "at":datetime.now(timezone.utc).isoformat(),
+                    }
+                    audit_path=_private_audit_path(self.config.session)
+                    _append_audit(audit_path,event)
+                    # This creates private 0600 artifacts only, NOT signatures.
+                    export_unsigned_draft(
+                        state=latest,template=template,physical=physical,
+                        private_dir=private_dir,
+                        output_workbook=exported[0],output_remap=exported[1],
+                    )
+                    _append_audit(audit_path,{
+                        "status":"committed","prepared_sha256":_sha(event),
+                    })
+                    return _response(200,{
+                        "status":"unsigned_exported","revision":revision,
+                        "audit_sequence":seq+1,"counts":totals,
+                        "accounting_approved":False,
+                        "context_activated":False,"sql_executed":False,
+                    })
+                finally:
+                    os.close(fd)
             if path==_STATUS:
                 if request is not None and request:
                     return _deny(400,"G5_REVIEW_BODY_NOT_ALLOWED")
                 return _response(200,{
                     "status":"unapproved",
                     "counts":counts(state),
+                    "unsigned_exported":all(f.is_file() and not f.is_symlink() for f in _unsigned_paths(self.config.packet)),
+                    "identity":{key:state["workbook"][key] for key in _IDENTITY_FIELDS},
                     "revision":revision,
                     "source_version_sha256":packet["origin"]["source_version_sha256"],
                     "p3_snapshot_sha256":packet["origin"]["p3_snapshot_sha256"],
@@ -237,6 +321,15 @@ class PrivateG5OwnerReviewService:
                     rows=state["workbook"]["financial_source_rows"]
                 elif kind=="physical":
                     rows=state["workbook"]["physical_binding_decisions"]
+                elif kind=="identity":
+                    if payload["index"] != 0 or type(payload["index"]) is not int:
+                        return _deny(404,"G5_REVIEW_ITEM_NOT_FOUND")
+                    return _response(200,{
+                        "status":"unapproved","kind":"identity","index":0,
+                        "source":{"authenticated_reviewer_id":actor_id},
+                        "decision":{key:state["workbook"][key] for key in _IDENTITY_FIELDS},
+                        "revision":revision,"accounting_approved":False,
+                    })
                 else:
                     return _deny(400,"G5_REVIEW_KIND_INVALID")
                 index=_int(payload["index"],len(rows))
@@ -269,6 +362,8 @@ class PrivateG5OwnerReviewService:
                     "source":original,"decision":item,"revision":revision,
                     "accounting_approved":False,
                 })
+            if any(f.exists() or f.is_symlink() for f in _unsigned_paths(self.config.packet)):
+                return _deny(409,"G5_REVIEW_EXPORTED_DRAFT_IMMUTABLE")
             if set(payload)!={"kind","index","decision","expected_revision"}:
                 return _deny(400,"G5_REVIEW_DECISION_SHAPE_INVALID")
             if not isinstance(payload["expected_revision"],str) or not _SHA.fullmatch(payload["expected_revision"]):
@@ -299,6 +394,29 @@ class PrivateG5OwnerReviewService:
                 updated["remap"]["remaps"][index]["qualified_table"]=decision["qualified_table"]
                 updated["remap"]["remaps"][index]["target_column"]=decision["target_column"]
                 updated["remap"]["remaps"][index]["review_rationale"]=decision["review_rationale"]
+            elif kind=="identity":
+                index=0
+                if payload["index"] != 0 or type(payload["index"]) is not int:
+                    return _deny(404,"G5_REVIEW_ITEM_NOT_FOUND")
+                if set(decision)!=set(_IDENTITY_FIELDS):
+                    return _deny(400,"G5_REVIEW_IDENTITY_SHAPE_INVALID")
+                if decision["tenant_id"] != self.config.expected_tenant_id:
+                    return _deny(403,"G5_REVIEW_TENANT_IDENTITY_MISMATCH")
+                if decision["reviewer_id"] != actor_id:
+                    return _deny(403,"G5_REVIEW_REVIEWER_ACTOR_MISMATCH")
+                if (decision["prepared_by"] == decision["reviewer_id"]
+                    and decision["reviewer_id"] is not None):
+                    return _deny(409,"G5_REVIEW_MAPPER_MUST_DIFFER")
+                for key in _IDENTITY_FIELDS:
+                    value=decision[key]
+                    if value is not None:
+                        if not isinstance(value,str) or not (
+                            _SHA.fullmatch(value) if key=="context_fingerprint" else _ID.fullmatch(value)
+                        ):
+                            return _deny(400,"G5_REVIEW_IDENTITY_INVALID")
+                    updated["workbook"][key]=value
+                    if key in updated["remap"]:
+                        updated["remap"][key]=value
             else:
                 return _deny(400,"G5_REVIEW_KIND_INVALID")
             updated["actions"]+=1

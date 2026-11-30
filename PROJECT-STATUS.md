@@ -1,3 +1,27 @@
+## 30/11/2026 — Block1: original G5 works in private read-only ASGI; review workflow completed in code
+
+Verified the actual G5 sealed packet with original version SHA and
+P3 metadata inside VPS via unmounted ASGI handler: status 200 with
+77 financial rows, 48 physical bindings, classified=0/77,
+selected=0/48; financial item and physical item 200; wrong tenant
+403. No session file written, no financial SQL, no account data
+returned to ChatGPT/GitHub. No n8n or Shadow runtime modifications.
+
+Closed a practical browser-review gap in the draft PRs: explicit
+owner-bound tenant/version/preparer/reviewer/fingerprint identity,
+one-time complete **UNSIGNED** export locked to the revision and
+private 0600 files with audit, export immutability and TTY guard.
+The operator still needs to make REAL 77/48 financial choices,
+approve a canonical context and provide the separate authorized
+financial approval receipt. Product BFF + isolated ASGI are still
+UNMOUNTED / disabled by default and require human merge/deploy/
+credential review before browser use. Two real materially distinct
+contexts, new-question n8n+Gemini parity, and read-only numerical
+checks remain UNPROVEN. CI evidence belongs to actual PR HEADs;
+do not call Block1 complete based on offline/synthetic tests alone.
+
+---
+
 ## 14/11/2026 — Bloco 1 owner-review Product ↔ LangGraph offline handshake
 
 Implementation: LangGraph PR #233 now includes private HTTPS-only ASGI
