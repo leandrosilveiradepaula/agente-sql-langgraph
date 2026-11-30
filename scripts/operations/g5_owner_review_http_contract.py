@@ -204,13 +204,18 @@ class PrivateG5OwnerReviewService:
         # Optional private artifact created by the separate proposal CLI.
         # Reproduce it from authenticated originals on every read, not from
         # a caller-supplied path or a cached/altered suggestion.
-        path = self.config.packet.parent / "g5-semantic-mapping-proposal-unapproved-v1.json"
+        root = self.config.packet.parent
+        path = root / "g5-semantic-mapping-proposal-unapproved-v2.json"
+        policy = "postgres_unquoted_lowercase_candidate"
+        if not path.exists() and not path.is_symlink():
+            path = root / "g5-semantic-mapping-proposal-unapproved-v1.json"
+            policy = "exact"
         if not path.exists() and not path.is_symlink():
             return None
         private_file_location(path,path.parent,exists=True)
         stored=private_json(path)
         expected=mapping_proposal(packet,private_bytes(self.config.p3,3_000_000),
-                                  stored.get("source_roles"))
+                                  stored.get("source_roles"),identifier_policy=policy)
         expected["packet_plaintext_sha256"]=state["packet_plaintext_sha256"]
         if stored!=expected:
             raise FinancialReviewBlocked("G5_REVIEW_PROPOSAL_CHANGED")
