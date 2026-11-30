@@ -170,6 +170,67 @@ def test_private_item_rederives_proposal_and_rejects_tampering():
         raise AssertionError("modified mapping proposal accepted")
 
 
+
+def test_postgres_identifier_fold_is_only_a_candidate_and_preserves_exact_contract():
+    for alternate in (False, True):
+        packet,p3,roles=fixture(alternate=alternate,include_dre=not alternate)
+        table=packet["collections"]["relation_rows"][0]["source_fields_unreviewed"]
+        alias=packet["collections"]["alias_rows"][0]["source_fields_unreviewed"]
+        original=alias["target_column"]
+        source=original.upper()
+        alias["target_column"]=source
+        table["metric_columns"]=json.dumps([source])
+        for hint in packet["physical_identifier_hints_unapproved"]:
+            if hint["collection"]=="alias_rows":
+                hint["source_column_ref"]=source
+        exact=proposal(packet,p3,roles)
+        assert "identifier_policy" not in exact
+        assert exact["counts"]["table_shape_missing"]==1
+        assert exact["counts"]["alias_shape_missing"]==1
+        extended=proposal(packet,p3,roles,identifier_policy="postgres_unquoted_lowercase_candidate")
+        counts=extended["identifier_reconciliation_counts"]
+        assert counts["table_new_unique"]==counts["alias_new_unique"]==1
+        assert extended["counts"]==exact["counts"]
+        row=next(r for r in extended["records"] if r["candidate_destination_collection"]=="entities")
+        options=row["identifier_reconciliation_unapproved"]
+        assert options["candidate_bindings"][0]["target_column"]==original
+        assert options["candidate_bindings"][0]["requires_identifier_case_review"] is True
+        assert options["selected_physical_binding"] is None
+        assert options["accounting_approved"] is False
+        # Both quoted and unquoted spellings exist: do not choose between them.
+        physical=json.loads(p3)
+        schema,relation=physical["physical"][0][:2]
+        physical["physical"].append([schema,relation,source,"numeric"])
+        raw=json.dumps(physical).encode()
+        ambiguous=proposal(rehash(packet,raw),raw,roles,identifier_policy="postgres_unquoted_lowercase_candidate")
+        assert ambiguous["identifier_reconciliation_counts"]["table_missing"]==1
+        assert ambiguous["identifier_reconciliation_counts"]["alias_missing"]==1
+        rec=next(r for r in ambiguous["records"] if r["candidate_destination_collection"]=="table_catalog")
+        assert any(source in o["ambiguous_declared_columns"] for o in rec["identifier_reconciliation_unapproved"]["options"])
+        # Two distinct source declarations must not silently collapse to one column.
+        table["metric_columns"]=json.dumps([original,source])
+        collision=proposal(packet,p3,roles,identifier_policy="postgres_unquoted_lowercase_candidate")
+        assert collision["identifier_reconciliation_counts"]["table_missing"]==1
+        rec=next(r for r in collision["records"] if r["candidate_destination_collection"]=="table_catalog")
+        assert any(original in o["colliding_physical_columns"] for o in rec["identifier_reconciliation_unapproved"]["options"])
+
+
+def test_missing_column_is_not_resolved_by_another_table_or_incompatible_type():
+    packet,p3,roles=fixture()
+    physical=json.loads(p3)
+    source=packet["collections"]["alias_rows"][0]["source_fields_unreviewed"]
+    col=source["target_column"]
+    for row in physical["physical"]:
+        if row[2]==col:
+            row[3]="text"
+    physical["physical"].append(["other_schema","unrelated_table",col,"numeric"])
+    raw=json.dumps(physical).encode()
+    r=proposal(rehash(packet,raw),raw,roles,identifier_policy="postgres_unquoted_lowercase_candidate")
+    assert r["identifier_reconciliation_counts"]["table_missing"]==1
+    assert r["identifier_reconciliation_counts"]["alias_missing"]==1
+    assert r["generator_context_eligible"] is False
+
+
 if __name__ == "__main__":
     tests=sorted((name,value) for name,value in globals().items()
                  if name.startswith("test_") and callable(value))
