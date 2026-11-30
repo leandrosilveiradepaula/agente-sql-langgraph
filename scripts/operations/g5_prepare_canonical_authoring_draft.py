@@ -177,7 +177,7 @@ def materialize(packet, p3_bytes, stored_proposal, workflow, inventory, packet_s
                                                                "sign", "filters", "period", "intent"],
                                "first_capability_proven": False})
         elif role == "entities":
-            for binding in record["identifier_reconciliation_unapproved"]["candidate_bindings"]:
+            for binding in record.get("identifier_reconciliation_unapproved", {}).get("candidate_bindings", []):
                 rec["canonical_field_options"].append({
                     **fields, "target_table": binding["qualified_table"],
                     "target_column": binding["target_column"],
