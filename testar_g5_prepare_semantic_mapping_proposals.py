@@ -134,6 +134,42 @@ def test_unknown_collection_tampered_snapshot_and_malformed_declaration_fail_clo
         raise AssertionError("untrusted mapping proposal accepted")
 
 
+
+def test_private_item_rederives_proposal_and_rejects_tampering():
+    import os
+    if os.name != "posix":
+        return
+    from pathlib import Path
+    from tempfile import TemporaryDirectory
+    from types import SimpleNamespace
+    from scripts.operations.g5_owner_review_http_contract import PrivateG5OwnerReviewService
+    packet,p3,roles=fixture()
+    candidate=proposal(packet,p3,roles)
+    state={"packet_plaintext_sha256": "a"*64}
+    candidate["packet_plaintext_sha256"]=state["packet_plaintext_sha256"]
+    ref=candidate["records"][0]
+    item={"collection":ref["source_collection"],"source_row_sha256":ref["source_row_sha256"]}
+    with TemporaryDirectory() as folder:
+        root=Path(folder)
+        root.chmod(0o700)
+        p3file=root/"p3.json"
+        p3file.write_bytes(p3)
+        p3file.chmod(0o600)
+        out=root/"g5-semantic-mapping-proposal-unapproved-v1.json"
+        svc=PrivateG5OwnerReviewService(SimpleNamespace(packet=root/"packet.json",p3=p3file))
+        assert svc._proposal_item(packet,state,item) is None
+        out.write_text(json.dumps(candidate))
+        out.chmod(0o600)
+        assert svc._proposal_item(packet,state,item)==ref
+        candidate["records"][0]["accounting_approved"]=True
+        out.write_text(json.dumps(candidate))
+        try:
+            svc._proposal_item(packet,state,item)
+        except FinancialReviewBlocked:
+            return
+        raise AssertionError("modified mapping proposal accepted")
+
+
 if __name__ == "__main__":
     tests=sorted((name,value) for name,value in globals().items()
                  if name.startswith("test_") and callable(value))
