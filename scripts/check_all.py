@@ -502,6 +502,10 @@ STEPS = [
         [sys.executable, "testar_g5_owner_review_tui.py"],
     ),
     (
+        "testar_g5_prepare_canonical_authoring_draft.py",
+        [sys.executable, "testar_g5_prepare_canonical_authoring_draft.py"],
+    ),
+    (
         "testar_g5_prepare_semantic_mapping_proposals.py",
         [sys.executable, "testar_g5_prepare_semantic_mapping_proposals.py"],
     ),
