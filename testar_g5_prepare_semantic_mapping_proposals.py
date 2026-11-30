@@ -231,6 +231,47 @@ def test_missing_column_is_not_resolved_by_another_table_or_incompatible_type():
     assert r["generator_context_eligible"] is False
 
 
+
+def test_declared_join_endpoints_need_physical_types_and_never_infer_cardinality():
+    packet,p3,roles=fixture()
+    raw=packet["collections"]["relation_rows"][0]["source_fields_unreviewed"]
+    origin=raw["table_name"]
+    key=raw["primary_key"]
+    source_schema=raw["schema_name"]
+    raw["join_rules"]=json.dumps([
+        {"join_to":"lookup_fixture","condition":f"x.{key} = y.lookup_key"},
+        {"join_to":"lookup_fixture","condition":f"x.{key} = y.lookup_key OR 1=1"},
+    ])
+    other=deepcopy(raw)
+    other.update(table_name="lookup_fixture",table_type="dimension",primary_key="lookup_key",
+        key_columns='["lookup_key"]',metric_columns="[]",date_columns="[]",join_rules="[]")
+    ref=hashlib.sha256(b"synthetic lookup relation").hexdigest()
+    packet["collections"]["relation_rows"].append({"source_row_sha256":ref,"source_fields_unreviewed":other})
+    packet["row_counts"]["relation_rows"]+=1
+    packet["physical_identifier_hints_unapproved"].append({"collection":"relation_rows",
+        "source_record_sha256":ref,"source_version_sha256":packet["origin"]["source_version_sha256"],
+        "accounting_equivalence":"NOT_ATTESTED","source_table_ref":"lookup_fixture","source_column_ref":None})
+    data=json.loads(p3)
+    schema=data["physical"][0][0]
+    data["physical"].append([schema,"lookup_fixture","lookup_key","int8"])
+    payload=json.dumps(data).encode()
+    r=proposal(rehash(packet,payload),payload,roles,identifier_policy="postgres_unquoted_lowercase_candidate",include_join_candidates=True)
+    counts=r["join_reconciliation_counts"]
+    assert counts["declared_joins"]==2 and counts["join_unique"]==1
+    assert counts["join_full_catalog_unique"]==1 and counts["join_unparsed"]==1
+    record=next(x for x in r["records"] if x["candidate_destination_collection"]=="table_catalog" and x["proposed_declarations_unapproved"]["table_name"]==origin)
+    a,b=record["join_reconciliation_unapproved"]["relationships"]
+    assert a["candidate_bindings"]==[{"source_table":schema+"."+origin,"source_column":key,
+        "target_table":schema+".lookup_fixture","target_column":"lookup_key","data_type":"int8"}]
+    assert a["cardinality"] is None and a["selected_binding"] is None
+    assert not b["candidate_bindings"] and "OR 1=1" not in json.dumps(r)
+    assert r["accounting_approved"] is False
+    data["physical"][-1][3]="text"
+    payload=json.dumps(data).encode()
+    incompatible=proposal(rehash(packet,payload),payload,roles,identifier_policy="postgres_unquoted_lowercase_candidate",include_join_candidates=True)
+    assert incompatible["join_reconciliation_counts"]["join_missing"]==1
+
+
 if __name__ == "__main__":
     tests=sorted((name,value) for name,value in globals().items()
                  if name.startswith("test_") and callable(value))
