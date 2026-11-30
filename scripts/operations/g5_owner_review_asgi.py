@@ -8,6 +8,7 @@ transport, after operator approval and network segregation.
 from __future__ import annotations
 
 import json
+import re
 from collections.abc import Mapping
 from typing import Any
 from urllib.parse import parse_qsl
@@ -38,6 +39,14 @@ _ALLOW_HEADERS = frozenset({
     "x-g5-product-actor",
     "host",
 })
+# Node/Undici and Next server fetch automatically attach these HTTP metadata
+# fields even when the BFF supplies an explicit header set. They never carry
+# authentication, tenant, actor, origin, proxy trust or routing authority.
+_TRANSPORT_HEADERS = frozenset({
+    "accept-encoding", "accept-language", "cache-control", "connection",
+    "pragma", "sec-fetch-mode", "user-agent",
+})
+_CONTENT_LENGTH = re.compile(r"(?:0|[1-9][0-9]{0,3})\Z")
 _NO_BODY = frozenset({
     "/v1/internal/g5-owner-review/status",
     "/v1/internal/g5-owner-review/item",
@@ -116,9 +125,29 @@ class G5ReviewAsgiApplication:
                 value=entry[1].decode("ascii")
             except UnicodeError:
                 return _deny(400,"G5_REVIEW_HEADERS_INVALID")
-            if name not in _ALLOW_HEADERS or name in header_map:
+            if (name not in _ALLOW_HEADERS and name not in _TRANSPORT_HEADERS) or name in header_map:
                 return _deny(400,"G5_REVIEW_FORBIDDEN_HEADER")
+            if any(ord(ch)<32 or ord(ch)>126 for ch in value):
+                return _deny(400,"G5_REVIEW_HEADERS_INVALID")
             header_map[name]=value
+        # No arbitrary hop-by-hop header nomination, browser credential, or
+        # proxy trust. Ignore benign transport metadata only after validation.
+        if header_map.get("connection") not in (None,"keep-alive","close"):
+            return _deny(400,"G5_REVIEW_CONNECTION_INVALID")
+        if header_map.get("cache-control") not in (None,"no-cache","no-store"):
+            return _deny(400,"G5_REVIEW_CACHE_CONTROL_INVALID")
+        if header_map.get("pragma") not in (None,"no-cache"):
+            return _deny(400,"G5_REVIEW_PRAGMA_INVALID")
+        if header_map.get("sec-fetch-mode") not in (None,"cors","same-origin"):
+            return _deny(400,"G5_REVIEW_FETCH_MODE_INVALID")
+        declared_length=header_map.get("content-length")
+        if declared_length is not None and (
+            not _CONTENT_LENGTH.fullmatch(declared_length)
+            or int(declared_length)>_MAX_BODY
+        ):
+            return _deny(400,"G5_REVIEW_CONTENT_LENGTH_INVALID")
+        for name in _TRANSPORT_HEADERS:
+            header_map.pop(name,None)
         if header_map.get("accept") not in (None,"application/json"):
             return _deny(406,"G5_REVIEW_ACCEPT_REQUIRED")
         if method=="POST" and header_map.get("content-type")!="application/json":
@@ -129,6 +158,8 @@ class G5ReviewAsgiApplication:
             return _deny(400,"G5_REVIEW_QUERY_INVALID")
         if path in _NO_BODY:
             body=await _read_body(receive)
+            if declared_length is not None and int(declared_length)!=len(body):
+                return _deny(400,"G5_REVIEW_CONTENT_LENGTH_MISMATCH")
             if body:
                 return _deny(400,"G5_REVIEW_GET_BODY_FORBIDDEN")
             if path.endswith("/status"):
@@ -155,6 +186,8 @@ class G5ReviewAsgiApplication:
             if query_raw:
                 return _deny(400,"G5_REVIEW_POST_QUERY_FORBIDDEN")
             body=await _read_body(receive)
+            if declared_length is not None and int(declared_length)!=len(body):
+                return _deny(400,"G5_REVIEW_CONTENT_LENGTH_MISMATCH")
             if not body:
                 return _deny(400,"G5_REVIEW_BODY_REQUIRED")
             try:
