@@ -361,6 +361,62 @@ def test_unsigned_export_denies_other_actor_without_creation():
         assert not s.config.session.exists()
 
 
+
+def test_pending_queue_tracks_unmapped_business_rows_and_resume():
+    if os.name!="posix":return
+    for alt in (False,True):
+        with TemporaryDirectory() as d:
+            s,_=setup(Path(d),alt=alt)
+            _,status=req(s)
+            assert status["pending_indices"]=={"financial":[0],"physical":[0],"identity":[0]}
+            assert not s.config.session.exists()
+            def decide(revision, classification, destinations):
+                return req(s,"decision",payload={
+                    "kind":"financial","index":0,"expected_revision":revision,
+                    "decision":{"classification":classification,"destinations":destinations},
+                })
+            bad,_=decide(status["revision"],"FORBIDDEN",[{"collection":"benchmark","index":0}])
+            assert bad["status_code"]==400
+            assert not s.config.session.exists()
+            good,draft=decide(status["revision"],"FORBIDDEN",[])
+            assert good["status_code"]==200
+            assert draft["pending_indices"]["financial"]==[0]
+            good,draft=decide(draft["revision"],"FORBIDDEN",[{"collection":"rules","index":0}])
+            assert good["status_code"]==200
+            assert draft["pending_indices"]["financial"]==[]
+            _,resumed=req(s)
+            assert resumed["pending_indices"]=={"financial":[],"physical":[0],"identity":[0]}
+            assert resumed["accounting_approved"] is False
+            assert resumed["sql_executed"] is False
+            _,identity=req(s,"item",payload={"kind":"identity","index":0})
+            assert identity["source"]["authenticated_tenant_id"]==s.config.expected_tenant_id
+            assert identity["source"]["authenticated_reviewer_id"]==s.config.expected_actor_id
+
+
+def test_decision_rechecks_export_after_lock_acquisition():
+    if os.name!="posix":return
+    from unittest.mock import patch
+    import scripts.operations.g5_owner_review_http_contract as contract
+    with TemporaryDirectory() as d:
+        s,_=setup(Path(d))
+        _,status=req(s)
+        payload={"kind":"financial","index":0,"expected_revision":status["revision"],
+                 "decision":{"classification":"STRUCTURAL","destinations":[]}}
+        # Simulate the export transaction becoming visible between the initial
+        # check and the decision's lock-protected recheck, without changing
+        # revision or writing any real review artifact.
+        initial_paths=contract._unsigned_paths(s.config.packet)
+        export_visible=Path(d)/"synthetic-export-marker"
+        export_visible.touch()
+        with patch.object(contract,"_unsigned_paths",side_effect=[
+            initial_paths,(export_visible,initial_paths[1]),
+        ]):
+            response,body=req(s,"decision",payload=payload)
+        assert response["status_code"]==409,body
+        assert body["error"]=="G5_REVIEW_EXPORTED_DRAFT_IMMUTABLE"
+        assert not s.config.session.exists()
+        assert not _private_audit_path(s.config.session).exists()
+
 if __name__=="__main__":
     tests=sorted((k,v) for k,v in globals().items()
                  if k.startswith("test_") and callable(v))
