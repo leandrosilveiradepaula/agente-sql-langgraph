@@ -1,3 +1,9 @@
+## 16/12/2026 — Ponto de retomada
+
+Ler primeiro a seção de 16/12/2026 em `PROJECT-STATUS.md`. Resumo: em 16/12 o operador mergeou #233 e #231 (`main` `55d1da3`); #230 segue aberta (fallback opt-in, manter desligado); antes de implantar a #231 no Shadow, gerar e aprovar nova versão de contexto com `concept_roles` (`scripts/operations/prepare_concept_roles_candidate.py`); Supabase DEMO/SOURCE pausados desde pelo menos 30/11 (operador vai reativar o DEMO); nenhuma paridade financeira provada. Dívida TRANSITIONAL nova registrada: forma DRE legada (`DreMapping`) no motor. Risco: chave Gemini literal no export do n8n oficial, rotação pendente. Merge, ativação, migração, credenciais, custos e cutover continuam exigindo aprovação humana explícita.
+
+---
+
 ## 30/11/2026 — Canonical authoring draft exists; stop repeating discovery
 
 Real private `g5-canonical-authoring-draft-private.json` (0600, SHA-256
