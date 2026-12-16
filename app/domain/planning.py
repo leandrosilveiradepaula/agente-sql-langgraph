@@ -42,6 +42,7 @@ PlanningErrorCode = Literal[
     "PLANNING_OPERATION_ALIAS_AMBIGUOUS",
     "PLANNING_SEMANTIC_BINDING_INCOMPLETE",
     "PLANNING_INTENT_EVIDENCE_MISMATCH",
+    "PLANNING_METRIC_COMPOSITION_INVALID",
     "PLANNING_TEMPORAL_BINDING_INCOMPLETE",
     "PLANNING_TEMPORAL_REFERENCE_UNSUPPORTED",
     "PLANNING_UNEXPECTED_ERROR",
@@ -276,6 +277,7 @@ class PlanningContextProjection(TypedDict):
     planned_metrics: list[ProjectedPlannedMetric]
     planned_filters: list[ProjectedPlannedFilter]
     resolved_filter_bindings: list[ProjectedFilterBinding]
+    metric_source_composition: dict[str, Any] | None
     allowed_schemas: list[str]
     component_configs: dict[str, dict[str, Any]]
     diagnostics: ProjectionDiagnostic
