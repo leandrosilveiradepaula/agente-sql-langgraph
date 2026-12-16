@@ -5,7 +5,7 @@
 **Fatos confirmados**
 - `main` = `0424f6423f395cefcecbf1f3b01e81e77483d220` (PR #239, 14/11/2026). CI de `main` verde. Os merges de 10/11 a 14/11 foram de infraestrutura MCP/J1/D323, não do motor.
 - PRs abertas, todas com CI verde, sem merge: #230 (fallback semântico portátil, draft), #231 (papéis de conceito por tenant, draft), #233 (composição multifonte, contexto canônico, gerador estrutural por catálogo, ferramentas de revisão G5 e documentação; 102 arquivos).
-- `scripts/check_all.py` passou localmente em cada PR isolada, em #231+#230 juntas e em `main`. `testar_check_no_network.py` foi excluído só nesta execução local porque falha também em `main` neste ambiente (proxy de rede), não por causa das PRs.
+- `scripts/check_all.py` passou localmente em cada PR isolada, em #231+#230 juntas e em `main`; as três juntas (#233+#231+#230, conflito resolvido mantendo os dois lados) passaram 212 etapas. `testar_check_no_network.py` foi excluído só nesta execução local porque falha também em `main` neste ambiente (proxy de rede), não por causa das PRs.
 - #233 conflita com #231 apenas em imports de `app/domain/planner.py` e em códigos de erro de `app/domain/planning.py`; a resolução é manter os dois lados.
 - O último registro do operador (PR #233, 30/11) informa que os projetos Supabase DEMO e SOURCE estavam INACTIVE. O operador informou em 16/12 que vai reativar o DEMO. Até lá, nenhuma prova real (Shadow, geração Gemini, paridade) é possível.
 
