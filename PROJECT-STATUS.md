@@ -1,3 +1,41 @@
+## 16/12/2026 — Estado verificado após 16 dias sem atividade; revisão das PRs #230, #231 e #233
+
+**Fonte desta seção:** leitura do GitHub real e execução local da suíte offline em 16/12/2026. Nada foi executado contra banco, n8n, Vercel, VPS ou provedor LLM. Este texto não autoriza merge, ativação, migração ou cutover.
+
+**Fatos confirmados**
+- `main` = `0424f6423f395cefcecbf1f3b01e81e77483d220` (PR #239, 14/11/2026). CI de `main` verde. Os merges de 10/11 a 14/11 foram de infraestrutura MCP/J1/D323, não do motor.
+- PRs abertas, todas com CI verde, sem merge: #230 (fallback semântico portátil, draft), #231 (papéis de conceito por tenant, draft), #233 (composição multifonte, contexto canônico, gerador estrutural por catálogo, ferramentas de revisão G5 e documentação; 102 arquivos).
+- `scripts/check_all.py` passou localmente em cada PR isolada, em #231+#230 juntas e em `main`. `testar_check_no_network.py` foi excluído só nesta execução local porque falha também em `main` neste ambiente (proxy de rede), não por causa das PRs.
+- #233 conflita com #231 apenas em imports de `app/domain/planner.py` e em códigos de erro de `app/domain/planning.py`; a resolução é manter os dois lados.
+- O último registro do operador (PR #233, 30/11) informa que os projetos Supabase DEMO e SOURCE estavam INACTIVE. O operador informou em 16/12 que vai reativar o DEMO. Até lá, nenhuma prova real (Shadow, geração Gemini, paridade) é possível.
+
+**Gates G1–G6 (contrato de portabilidade)**
+| Gate | Estado em 16/12 |
+|---|---|
+| G1 integração/correlação | Parcial: P1 e P2 PASS em 26/10; Shadow contínuo não ativado |
+| G2 contexto reutilizável | Parcial: inventário de 68 nós feito; externalização em código parcial (#231, #233); dois contextos só sintéticos |
+| G3 paridade Gemini | Não atendido: nenhuma SQL financeira executada |
+| G4 segurança/execução | Parcial: role `finance_g1_readonly`, gates, reaprovação; sem rollback operacional exercitado |
+| G5 cutover humano | Não iniciado |
+| G6 Gemini × SQL-InfoDive | Não iniciado |
+
+**Dívida de hardcode encontrada no motor (TRANSITIONAL)**
+- `DreMapping` (`app/domain/context.py`), `_project_dre_mappings` (`app/domain/planner.py`), o payload de geração (`app/domain/sql_generation.py`) e o adaptador `app/adapters/postgres/context_repository.py` fixam a forma de um plano DRE legado: `dre_code`, `nivel_1_bi`, `is_revenue`, `is_deduction`, `is_cost`, `is_opex`, `is_financial_result`. O mapeamento já é opcional (relação vazia quando ausente), mas a estrutura é a de um cliente. Classificação: TRANSITIONAL. `scripts/check_hardcodes.py` não detecta esse caso. A #231 não trata disso.
+- Destino proposto: mapeamentos contábeis genéricos por tenant (código, rótulo, papéis contábeis declarados no contexto, convenção de sinal, dica de filtro, ordem), com adaptador de leitura para a tabela legada. Fazer depois do merge de #231/#233, porque muda o payload enviado ao gerador e exige nova versão de contexto e comparação de SQL antes/depois.
+
+**Risco de segurança registrado**
+- O export do workflow n8n oficial de 68 nós continha a chave de API do Gemini como literal nos nós de geração e reparo (registrado na issue #155 em 25/10). Não há evidência de que tenha sido removida ou rotacionada. Ação humana: rotacionar a chave e movê-la para credencial do n8n. Nunca colar o valor em chat, PR ou documento.
+
+**Próximos blocos**
+1. Decisão humana de merge na ordem #233 → #231 → #230 (ver revisão na PR desta atualização).
+2. Antes de usar #231 em runtime: publicar nova versão de contexto com `concept_roles` por tenant e comparar com a versão anterior (sem o campo, agrupamentos deixam de ser reconhecidos, por desenho fail-closed).
+3. Com o DEMO reativado: repetir uma geração-only correlacionada e pedir autorização específica para a primeira rodada de paridade read-only (uma pergunta, duas SQLs, `finance_g1_readonly`, mesmo snapshot).
+4. Externalizar `DreMapping` como acima.
+
+`OFFICIAL=n8n`, `SHADOW=LangGraph`, `LANGGRAPH_ALLOW_REAL_SQL_EXECUTION=false`.
+
+---
+
 ## 30/11/2026 — Materialized private canonical authoring draft; actual financial gate
 
 The published official workflow was freshly exported read-only in memory and

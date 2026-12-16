@@ -1,3 +1,9 @@
+## 16/12/2026 — Ponto de retomada
+
+Ler primeiro a seção de 16/12/2026 em `PROJECT-STATUS.md`. Resumo: `main` em `0424f64` (14/11); PRs #230, #231 e #233 abertas com CI verde e suíte offline local passando; Supabase DEMO/SOURCE pausados desde pelo menos 30/11 (operador vai reativar o DEMO); nenhuma paridade financeira provada. Dívida TRANSITIONAL nova registrada: forma DRE legada (`DreMapping`) no motor. Risco: chave Gemini literal no export do n8n oficial, rotação pendente. Merge, ativação, migração, credenciais, custos e cutover continuam exigindo aprovação humana explícita.
+
+---
+
 ## 30/11/2026 — Canonical authoring draft exists; stop repeating discovery
 
 Real private `g5-canonical-authoring-draft-private.json` (0600, SHA-256
