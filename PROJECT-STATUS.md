@@ -4,7 +4,8 @@
 
 **Fatos confirmados**
 - `main` = `0424f6423f395cefcecbf1f3b01e81e77483d220` (PR #239, 14/11/2026). CI de `main` verde. Os merges de 10/11 a 14/11 foram de infraestrutura MCP/J1/D323, não do motor.
-- PRs abertas, todas com CI verde, sem merge: #230 (fallback semântico portátil, draft), #231 (papéis de conceito por tenant, draft), #233 (composição multifonte, contexto canônico, gerador estrutural por catálogo, ferramentas de revisão G5 e documentação; 102 arquivos).
+- **Atualização 16/12 16:58 UTC:** #233 mergeada pelo operador (`4caba3fd96c381fa4599d1ca24ab5ee943550631`). #231 recebeu merge de `main` (`c3bbcf2`) com o conflito resolvido mantendo os dois lados; suíte offline local 211 etapas OK. Os contextos ativos no repositório (migrações 002, 007, 010, 017) usam o conceito `dimension_grouping` e nenhum declara `concept_roles`: publicar nova versão de contexto com `concept_roles` antes de implantar a #231 no Shadow.
+- PRs abertas em 16/12 antes do merge, todas com CI verde: #230 (fallback semântico portátil, draft), #231 (papéis de conceito por tenant, draft), #233 (composição multifonte, contexto canônico, gerador estrutural por catálogo, ferramentas de revisão G5 e documentação; 102 arquivos).
 - `scripts/check_all.py` passou localmente em cada PR isolada, em #231+#230 juntas e em `main`; as três juntas (#233+#231+#230, conflito resolvido mantendo os dois lados) passaram 212 etapas. `testar_check_no_network.py` foi excluído só nesta execução local porque falha também em `main` neste ambiente (proxy de rede), não por causa das PRs.
 - #233 conflita com #231 apenas em imports de `app/domain/planner.py` e em códigos de erro de `app/domain/planning.py`; a resolução é manter os dois lados.
 - O último registro do operador (PR #233, 30/11) informa que os projetos Supabase DEMO e SOURCE estavam INACTIVE. O operador informou em 16/12 que vai reativar o DEMO. Até lá, nenhuma prova real (Shadow, geração Gemini, paridade) é possível.
@@ -27,7 +28,7 @@
 - O export do workflow n8n oficial de 68 nós continha a chave de API do Gemini como literal nos nós de geração e reparo (registrado na issue #155 em 25/10). Não há evidência de que tenha sido removida ou rotacionada. Ação humana: rotacionar a chave e movê-la para credencial do n8n. Nunca colar o valor em chat, PR ou documento.
 
 **Próximos blocos**
-1. Decisão humana de merge na ordem #233 → #231 → #230 (ver revisão na PR desta atualização).
+1. Decisão humana de merge na ordem #233 (feito) → #231 → #230 (ver revisão na PR desta atualização).
 2. Antes de usar #231 em runtime: publicar nova versão de contexto com `concept_roles` por tenant e comparar com a versão anterior (sem o campo, agrupamentos deixam de ser reconhecidos, por desenho fail-closed).
 3. Com o DEMO reativado: repetir uma geração-only correlacionada e pedir autorização específica para a primeira rodada de paridade read-only (uma pergunta, duas SQLs, `finance_g1_readonly`, mesmo snapshot).
 4. Externalizar `DreMapping` como acima.
