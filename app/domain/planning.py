@@ -14,7 +14,7 @@ from app.domain.context import (
 )
 
 
-PLANNER_VERSION = "v1.3.0-selected-table-join-filtering"
+PLANNER_VERSION = "v1.6.0-tenant-physical-scope"
 
 PlanningDecisionReason = Literal[
     "single_pattern_selected",
@@ -36,6 +36,13 @@ PlanningErrorCode = Literal[
     "PLANNING_REQUIRED_RULE_NOT_FOUND",
     "PLANNING_REQUIRED_TABLE_NOT_FOUND",
     "PLANNING_CONTEXT_INVALID",
+    "PLANNING_ANALYTICAL_BINDING_INCOMPLETE",
+    "PLANNING_METRIC_BINDING_INCOMPLETE",
+    "PLANNING_METRIC_ALIAS_AMBIGUOUS",
+    "PLANNING_OPERATION_ALIAS_AMBIGUOUS",
+    "PLANNING_SEMANTIC_BINDING_INCOMPLETE",
+    "PLANNING_INTENT_EVIDENCE_MISMATCH",
+    "PLANNING_METRIC_COMPOSITION_INVALID",
     "PLANNING_TEMPORAL_BINDING_INCOMPLETE",
     "PLANNING_TEMPORAL_REFERENCE_UNSUPPORTED",
     "PLANNING_UNEXPECTED_ERROR",
@@ -270,6 +277,7 @@ class PlanningContextProjection(TypedDict):
     planned_metrics: list[ProjectedPlannedMetric]
     planned_filters: list[ProjectedPlannedFilter]
     resolved_filter_bindings: list[ProjectedFilterBinding]
+    metric_source_composition: dict[str, Any] | None
     allowed_schemas: list[str]
     component_configs: dict[str, dict[str, Any]]
     diagnostics: ProjectionDiagnostic
