@@ -74,6 +74,10 @@ STEPS = [
         [sys.executable, "testar_semantic_role_migration.py"],
     ),
     (
+        "testar_prepare_concept_roles_candidate.py",
+        [sys.executable, "testar_prepare_concept_roles_candidate.py"],
+    ),
+    (
         "testar_semantic_plan_gate.py",
         [sys.executable, "testar_semantic_plan_gate.py"],
     ),

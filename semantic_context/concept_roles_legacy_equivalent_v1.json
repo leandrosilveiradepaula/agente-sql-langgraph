@@ -1,0 +1,10 @@
+{
+  "contract": "concept-roles-map-v1",
+  "purpose": "Recreate, as versioned tenant context, the concept names that the engine recognized literally before PR #231 (dimension_grouping, analytical_operation, financial_metric, period_reference, explicit_period_reference). Behavior-preserving starting point for the existing demo-finance catalog only; not a business approval. Another tenant must supply its own map.",
+  "role_bindings": {
+    "grouping": ["dimension_grouping"],
+    "operation": ["analytical_operation"],
+    "metric": ["financial_metric"],
+    "period": ["period_reference", "explicit_period_reference"]
+  }
+}

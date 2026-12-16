@@ -450,3 +450,39 @@ Esses testes sintéticos demonstram controle de acesso ao planejamento, não
 certificação multicliente real, equivalência financeira ou autorização de
 cutover. `OFFICIAL=n8n`, `SHADOW=LangGraph` e
 `LANGGRAPH_ALLOW_REAL_SQL_EXECUTION=false` permanecem inalterados.
+
+## Preparação da versão de contexto pós-merge (16/12/2026)
+
+Depois do merge desta mudança, os contextos `demo-finance` existentes não
+declaram `concept_roles`; as migrações 002, 007, 010 e 017 usam os conceitos
+que o código antigo reconhecia literalmente. Sem uma nova versão, agrupamento,
+operações, métricas e períodos deixam de ser reconhecidos (fail-closed).
+
+`scripts/operations/prepare_concept_roles_candidate.py` prepara a candidata
+sem ativá-la:
+
+1. `export` (precisa do banco ativo; somente leitura): lê **uma** versão em
+   transação `READ ONLY`, grava o snapshot bruto em arquivo `0600` e imprime
+   versão e fingerprint. `POSTGRES_DSN` vem só do ambiente.
+2. `prepare` (offline): aplica um mapa de papéis versionado, recusa qualquer
+   outra mudança e grava candidata + relatório `0600`. Com `--questions`, roda
+   a auditoria cega de decisões e planos (só perguntas). Com
+   `--drop-absent-concepts`, descarta e relata os nomes que o catálogo não
+   declara.
+
+O mapa `semantic_context/concept_roles_legacy_equivalent_v1.json` recria como
+**contexto** os nomes antes fixos no código. É o ponto de partida que preserva
+o comportamento do catálogo demo atual; não é aprovação de negócio e não serve
+para outro tenant. Publicar a candidata como nova `SEMANTIC_AGENT_VERSION`,
+apontar o Shadow para ela e qualquer chamada de LLM continuam exigindo
+aprovação humana. A auditoria compara source e candidata sob o código novo;
+divergência em relação ao código anterior à #231 deve ser checada à parte.
+
+```text
+POSTGRES_DSN=... python scripts/operations/prepare_concept_roles_candidate.py export \
+  --semantic-agent-version <versão ativa> --context-schema <schema> --output <dir privado>/source.json
+python scripts/operations/prepare_concept_roles_candidate.py prepare \
+  --source <dir privado>/source.json --expected-fingerprint <fingerprint impresso> \
+  --candidate-version <nova versão> --roles semantic_context/concept_roles_legacy_equivalent_v1.json \
+  --drop-absent-concepts --questions <perguntas inéditas.txt> --output-dir <dir privado>/candidate
+```
