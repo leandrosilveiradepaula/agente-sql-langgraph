@@ -122,7 +122,10 @@ catalogo AS (
     t.date_columns,
     t.join_rules,
     t.ai_hint,
-    t.priority
+    t.priority,
+    -- Optional versioned physical columns. Read through to_jsonb so catalogs
+    -- provisioned before the additive `columns` field keep loading (NULL).
+    (to_jsonb(t) -> 'columns') AS columns
   FROM {catalog_relation} t
   JOIN cfg
     ON cfg.agent_version = t.agent_version

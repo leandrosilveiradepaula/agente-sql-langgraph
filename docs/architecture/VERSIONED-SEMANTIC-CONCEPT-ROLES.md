@@ -486,3 +486,75 @@ python scripts/operations/prepare_concept_roles_candidate.py prepare \
   --candidate-version <nova versão> --roles semantic_context/concept_roles_legacy_equivalent_v1.json \
   --drop-absent-concepts --questions <perguntas inéditas.txt> --output-dir <dir privado>/candidate
 ```
+
+### Colunas físicas versionadas no catálogo (17/12/2026)
+
+Comparação cega de 17/12 (30 perguntas inéditas, sem banco de negócio, sem LLM)
+mostrou que a candidata com `concept_roles` derivada de `demo-finance-v9`
+rejeita 15 de 24 perguntas com `PLANNING_DIMENSION_TARGET_INVALID`: o
+`table_catalog` da v9 não declara `columns`, e desde a #233 o planejador só
+aceita dimensão cuja coluna-alvo está em `table_catalog[*].columns`. Sem
+`concept_roles`, o mesmo código planeja essas perguntas **sem** dimensão
+(perda silenciosa de agrupamento). Decisão do operador (17/12): versionar as
+colunas no contexto, em vez de o runtime ler o catálogo físico a cada
+pedido.
+
+`scripts/operations/prepare_catalog_columns_candidate.py`, também sem ativar:
+
+1. `physical` (somente leitura): lê nome e tipo base das colunas em
+   `pg_catalog` (`pg_attribute`/`pg_class`, nenhuma linha de dados) em
+   transação `READ ONLY`, só para as tabelas que o catálogo da fonte já
+   declara. Não usa `information_schema.columns` porque ele esconde schemas
+   sem `USAGE`: no DEMO, o leitor de contexto não tem `USAGE` em
+   `demo_lakehouse` e a leitura voltou vazia (17/12). A escolha por
+   `pg_catalog` foi do operador e não amplia privilégio de ninguém. `POSTGRES_DSN` vem só do ambiente. Grava
+   arquivo `0600` e imprime só contagens.
+2. `apply` (offline): grava `columns` (`[{"name", "data_type"}]`) em cada
+   tabela do catálogo, avança a versão e recusa qualquer outra mudança
+   (`UNAPPROVED_CONTEXT_CHANGES`), tabela sem colunas físicas
+   (`PHYSICAL_TABLE_MISSING`), coluna declarada em key/metric/date inexistente
+   (`DECLARED_COLUMN_NOT_PHYSICAL`) e fonte que já declara `columns`.
+
+```text
+POSTGRES_DSN=... python scripts/operations/prepare_catalog_columns_candidate.py physical \
+  --source <dir privado>/candidate/candidate-raw-snapshot.json --output <dir privado>/physical.json
+python scripts/operations/prepare_catalog_columns_candidate.py apply \
+  --source <dir privado>/candidate/candidate-raw-snapshot.json --physical <dir privado>/physical.json \
+  --expected-fingerprint <fingerprint da fonte> --candidate-version <nova versão> \
+  --output-dir <dir privado>/candidate-cols
+```
+
+As colunas físicas são fato estrutural do banco do tenant, não regra de
+negócio: entram no contexto versionado como qualquer outro dado de catálogo.
+Publicar a versão resultante continua exigindo aprovação humana.
+
+### Publicação da candidata nas tabelas versionadas (17/12/2026)
+
+O operador aprovou publicar `demo-finance-v9-roles1-cols` e adicionar o campo
+de colunas ao catálogo. Ordem, cada passo com credencial de escrita só no
+ambiente (`SEMANTIC_MIGRATION_POSTGRES_DSN`, nunca no chat):
+
+1. `CONFIRM_APPLY=APLICAR_TABLE_CATALOG_COLUMNS scripts/apply_table_catalog_columns_migration.sh`
+   aplica a migração 022: `ai_ducklake_table_catalog.columns jsonb` opcional.
+   Versões existentes ficam com `NULL`, que o normalizador trata como lista
+   vazia, então seus fingerprints não mudam. O código antigo ignora o campo,
+   e o leitor novo o lê por `to_jsonb(t) -> 'columns'`, funcionando também
+   em catálogos sem o campo.
+2. `scripts/operations/publish_context_candidate.py --dry-run` e depois sem
+   `--dry-run`, com `CONFIRM_PUBLISH=<versão da candidata>`. Numa única
+   transação, copia as linhas ativas da versão de origem para a nova versão,
+   aplica só as diferenças permitidas (`rule_content` e `columns`), relê a
+   nova versão pelo leitor do runtime e só faz commit se o fingerprint for o
+   esperado. Qualquer outra diferença é recusada antes de escrever. Nenhuma
+   versão existente é alterada.
+3. Apontar o Shadow (`SEMANTIC_AGENT_VERSION` e fingerprint esperado) e
+   atualizar o código do Shadow são passos separados, com rollback para a
+   versão e o commit anteriores.
+
+```text
+python scripts/operations/publish_context_candidate.py \
+  --candidate <dir privado>/candidate-cols/candidate-raw-snapshot.json \
+  --source-version demo-finance-v9 \
+  --expected-source-fingerprint <fingerprint da v9> \
+  --expected-candidate-fingerprint <fingerprint da candidata> --dry-run
+```
