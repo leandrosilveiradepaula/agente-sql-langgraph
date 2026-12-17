@@ -527,3 +527,34 @@ python scripts/operations/prepare_catalog_columns_candidate.py apply \
 As colunas físicas são fato estrutural do banco do tenant, não regra de
 negócio: entram no contexto versionado como qualquer outro dado de catálogo.
 Publicar a versão resultante continua exigindo aprovação humana.
+
+### Publicação da candidata nas tabelas versionadas (17/12/2026)
+
+O operador aprovou publicar `demo-finance-v9-roles1-cols` e adicionar o campo
+de colunas ao catálogo. Ordem, cada passo com credencial de escrita só no
+ambiente (`SEMANTIC_MIGRATION_POSTGRES_DSN`, nunca no chat):
+
+1. `CONFIRM_APPLY=APLICAR_TABLE_CATALOG_COLUMNS scripts/apply_table_catalog_columns_migration.sh`
+   aplica a migração 022: `ai_ducklake_table_catalog.columns jsonb` opcional.
+   Versões existentes ficam com `NULL`, que o normalizador trata como lista
+   vazia, então seus fingerprints não mudam. O código antigo ignora o campo,
+   e o leitor novo o lê por `to_jsonb(t) -> 'columns'`, funcionando também
+   em catálogos sem o campo.
+2. `scripts/operations/publish_context_candidate.py --dry-run` e depois sem
+   `--dry-run`, com `CONFIRM_PUBLISH=<versão da candidata>`. Numa única
+   transação, copia as linhas ativas da versão de origem para a nova versão,
+   aplica só as diferenças permitidas (`rule_content` e `columns`), relê a
+   nova versão pelo leitor do runtime e só faz commit se o fingerprint for o
+   esperado. Qualquer outra diferença é recusada antes de escrever. Nenhuma
+   versão existente é alterada.
+3. Apontar o Shadow (`SEMANTIC_AGENT_VERSION` e fingerprint esperado) e
+   atualizar o código do Shadow são passos separados, com rollback para a
+   versão e o commit anteriores.
+
+```text
+python scripts/operations/publish_context_candidate.py \
+  --candidate <dir privado>/candidate-cols/candidate-raw-snapshot.json \
+  --source-version demo-finance-v9 \
+  --expected-source-fingerprint <fingerprint da v9> \
+  --expected-candidate-fingerprint <fingerprint da candidata> --dry-run
+```

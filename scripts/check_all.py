@@ -86,6 +86,10 @@ STEPS = [
         [sys.executable, "testar_prepare_catalog_columns_candidate.py"],
     ),
     (
+        "testar_publish_context_candidate.py",
+        [sys.executable, "testar_publish_context_candidate.py"],
+    ),
+    (
         "testar_semantic_plan_gate.py",
         [sys.executable, "testar_semantic_plan_gate.py"],
     ),
