@@ -486,3 +486,40 @@ python scripts/operations/prepare_concept_roles_candidate.py prepare \
   --candidate-version <nova versão> --roles semantic_context/concept_roles_legacy_equivalent_v1.json \
   --drop-absent-concepts --questions <perguntas inéditas.txt> --output-dir <dir privado>/candidate
 ```
+
+### Colunas físicas versionadas no catálogo (17/12/2026)
+
+Comparação cega de 17/12 (30 perguntas inéditas, sem banco de negócio, sem LLM)
+mostrou que a candidata com `concept_roles` derivada de `demo-finance-v9`
+rejeita 15 de 24 perguntas com `PLANNING_DIMENSION_TARGET_INVALID`: o
+`table_catalog` da v9 não declara `columns`, e desde a #233 o planejador só
+aceita dimensão cuja coluna-alvo está em `table_catalog[*].columns`. Sem
+`concept_roles`, o mesmo código planeja essas perguntas **sem** dimensão
+(perda silenciosa de agrupamento). Decisão do operador (17/12): versionar as
+colunas no contexto, em vez de o runtime ler `information_schema` a cada
+pedido.
+
+`scripts/operations/prepare_catalog_columns_candidate.py`, também sem ativar:
+
+1. `physical` (somente leitura): lê `information_schema.columns` (nome e tipo,
+   nenhuma linha de dados) em transação `READ ONLY`, só para as tabelas que o
+   catálogo da fonte já declara. `POSTGRES_DSN` vem só do ambiente. Grava
+   arquivo `0600` e imprime só contagens.
+2. `apply` (offline): grava `columns` (`[{"name", "data_type"}]`) em cada
+   tabela do catálogo, avança a versão e recusa qualquer outra mudança
+   (`UNAPPROVED_CONTEXT_CHANGES`), tabela sem colunas físicas
+   (`PHYSICAL_TABLE_MISSING`), coluna declarada em key/metric/date inexistente
+   (`DECLARED_COLUMN_NOT_PHYSICAL`) e fonte que já declara `columns`.
+
+```text
+POSTGRES_DSN=... python scripts/operations/prepare_catalog_columns_candidate.py physical \
+  --source <dir privado>/candidate/candidate-raw-snapshot.json --output <dir privado>/physical.json
+python scripts/operations/prepare_catalog_columns_candidate.py apply \
+  --source <dir privado>/candidate/candidate-raw-snapshot.json --physical <dir privado>/physical.json \
+  --expected-fingerprint <fingerprint da fonte> --candidate-version <nova versão> \
+  --output-dir <dir privado>/candidate-cols
+```
+
+As colunas físicas são fato estrutural do banco do tenant, não regra de
+negócio: entram no contexto versionado como qualquer outro dado de catálogo.
+Publicar a versão resultante continua exigindo aprovação humana.
