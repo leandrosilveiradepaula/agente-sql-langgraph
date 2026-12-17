@@ -496,14 +496,18 @@ rejeita 15 de 24 perguntas com `PLANNING_DIMENSION_TARGET_INVALID`: o
 aceita dimensão cuja coluna-alvo está em `table_catalog[*].columns`. Sem
 `concept_roles`, o mesmo código planeja essas perguntas **sem** dimensão
 (perda silenciosa de agrupamento). Decisão do operador (17/12): versionar as
-colunas no contexto, em vez de o runtime ler `information_schema` a cada
+colunas no contexto, em vez de o runtime ler o catálogo físico a cada
 pedido.
 
 `scripts/operations/prepare_catalog_columns_candidate.py`, também sem ativar:
 
-1. `physical` (somente leitura): lê `information_schema.columns` (nome e tipo,
-   nenhuma linha de dados) em transação `READ ONLY`, só para as tabelas que o
-   catálogo da fonte já declara. `POSTGRES_DSN` vem só do ambiente. Grava
+1. `physical` (somente leitura): lê nome e tipo base das colunas em
+   `pg_catalog` (`pg_attribute`/`pg_class`, nenhuma linha de dados) em
+   transação `READ ONLY`, só para as tabelas que o catálogo da fonte já
+   declara. Não usa `information_schema.columns` porque ele esconde schemas
+   sem `USAGE`: no DEMO, o leitor de contexto não tem `USAGE` em
+   `demo_lakehouse` e a leitura voltou vazia (17/12). A escolha por
+   `pg_catalog` foi do operador e não amplia privilégio de ninguém. `POSTGRES_DSN` vem só do ambiente. Grava
    arquivo `0600` e imprime só contagens.
 2. `apply` (offline): grava `columns` (`[{"name", "data_type"}]`) em cada
    tabela do catálogo, avança a versão e recusa qualquer outra mudança

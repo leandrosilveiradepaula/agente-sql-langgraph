@@ -7,9 +7,11 @@ no `columns`, so every grouping dimension is rejected. This tool records the
 physical columns as versioned context data instead of teaching the runtime to
 query `information_schema` on every request.
 
-  physical  Read `information_schema.columns` (names and data types only; no
-            data rows) in a READ ONLY transaction, ONLY for the tables already
-            declared in the source snapshot's table catalog. Needs POSTGRES_DSN
+  physical  Read column names and base data types from `pg_catalog`
+            (`pg_attribute`/`pg_class`; no data rows) in a READ ONLY
+            transaction, ONLY for the tables already declared in the source
+            snapshot's table catalog. `information_schema.columns` is not used
+            because it hides schemas the reader has no USAGE on. Needs POSTGRES_DSN
             in the environment, never on the command line. Writes a private
             0600 file and prints only counts.
 
@@ -49,15 +51,28 @@ _MAX_INPUT_BYTES = 32 * 1024 * 1024
 _MAX_COLUMNS_PER_TABLE = 1600
 _DECLARED_COLUMN_FIELDS = ("key_columns", "metric_columns", "date_columns")
 
+# pg_catalog instead of information_schema: information_schema.columns hides
+# every column of a schema the reader has no USAGE on, while pg_class and
+# pg_attribute expose only names and types (no rows) and are readable by
+# default. format_type(..., NULL) yields the base type name without modifiers
+# ("numeric", "character varying", "date"), matching information_schema's
+# data_type for ordinary columns.
 _COLUMNS_QUERY = """
-SELECT table_schema, table_name, column_name, data_type
-FROM information_schema.columns
-WHERE (table_schema, table_name) IN (
-  SELECT s, t FROM unnest(%(schemas)s::text[], %(tables)s::text[]) AS u(s, t)
-)
-ORDER BY table_schema, table_name, ordinal_position
+SELECT n.nspname AS table_schema,
+       c.relname AS table_name,
+       a.attname AS column_name,
+       format_type(a.atttypid, NULL) AS data_type
+FROM pg_catalog.pg_attribute a
+JOIN pg_catalog.pg_class c ON c.oid = a.attrelid
+JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
+WHERE a.attnum > 0
+  AND NOT a.attisdropped
+  AND c.relkind IN ('r', 'v', 'm', 'p', 'f')
+  AND (n.nspname, c.relname) IN (
+    SELECT s, t FROM unnest(%(schemas)s::text[], %(tables)s::text[]) AS u(s, t)
+  )
+ORDER BY n.nspname, c.relname, a.attnum
 """
-
 
 class CatalogColumnsError(RuntimeError):
     """Fixed-code failure; never carries DSN, rows or catalog content."""
