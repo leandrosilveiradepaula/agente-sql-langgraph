@@ -76,6 +76,18 @@ def test_plan_refuses_other_changes() -> None:
     _expect("NO_CANDIDATE_CHANGE", lambda: plan_publication(raw, same))
 
 
+def test_plan_allows_dre_hint_change_only() -> None:
+    raw, cand = _candidate()
+    cand["dre"][0]["sql_filter_hint"] = {"table": "schema_test.table_test",
+                                         "column": "value", "text": "x"}
+    plan = plan_publication(raw, cand)
+    assert len(plan["hint_updates"]) == 1
+    assert plan["hint_updates"][0]["sql_filter_hint"]["column"] == "value"
+    other = copy.deepcopy(cand)
+    other["dre"][0]["category"] = "outra"
+    _expect("UNSUPPORTED_CANDIDATE_CHANGE:dre", lambda: plan_publication(raw, other))
+
+
 def test_null_columns_keep_existing_fingerprints() -> None:
     raw = _raw_snapshot()
     with_null = copy.deepcopy(raw)
@@ -119,6 +131,7 @@ def main_tests() -> None:
     tests = [
         test_plan_allows_columns_and_rule_content_only,
         test_plan_refuses_other_changes,
+        test_plan_allows_dre_hint_change_only,
         test_null_columns_keep_existing_fingerprints,
         test_loader_reads_optional_columns_without_requiring_field,
         test_cli_refuses_before_any_connection,

@@ -1074,3 +1074,16 @@ formato legado (`dre_code`, `nivel_1_bi`, `is_revenue`...) só é tipado no
 normalizador, como dívida TRANSITIONAL de armazenamento, para manter os
 fingerprints. Outro tenant pode versionar outro formato, ou nenhum, sem
 mudar código.
+
+### Hints estruturados para classificações (18/12/2026)
+
+Hint em texto livre (`coluna = 'valor'`) nunca gera evidência, e por isso o
+registro nunca chega ao gerador. `scripts/operations/prepare_structured_hints_candidate.py`
+converte esse texto, de forma literal e offline, em
+`{"table","column","operator","value","text"}`. A conversão só acontece quando
+a coluna existe em exatamente uma tabela do catálogo versionado (`columns`).
+Os demais hints ficam como estão e entram no relatório. O script não infere
+significado. A publicação (`publish_context_candidate.py`) aceita mudanças só
+em `sql_filter_hint` dos registros `dre` existentes, além de `rule_content` e
+`columns`. Mudar o que o gerador recebe exige aprovação humana antes de
+publicar.

@@ -94,6 +94,10 @@ STEPS = [
         [sys.executable, "testar_reporting_classification_generic.py"],
     ),
     (
+        "testar_prepare_structured_hints_candidate.py",
+        [sys.executable, "testar_prepare_structured_hints_candidate.py"],
+    ),
+    (
         "testar_semantic_plan_gate.py",
         [sys.executable, "testar_semantic_plan_gate.py"],
     ),

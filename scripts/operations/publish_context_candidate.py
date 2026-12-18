@@ -9,7 +9,8 @@ Scope is deliberately narrow. Relative to the source version, the candidate
 may differ only in:
   * the version name;
   * `rule_content` of existing rules (for example `concept_roles`);
-  * `columns` of existing catalog tables (needs migration 022).
+  * `columns` of existing catalog tables (needs migration 022);
+  * `sql_filter_hint` of existing classification (`dre`) records.
 Anything else (new/removed rows, other fields, aliases, DRE, patterns) is
 refused with UNSUPPORTED_CANDIDATE_CHANGE before any write.
 
@@ -42,6 +43,7 @@ from app.domain.context_normalizer import normalize_context_snapshot  # noqa: E4
 
 _IDENTIFIER = re.compile(r"^[A-Za-z_][A-Za-z0-9_]{0,62}$")
 _MAX_INPUT_BYTES = 32 * 1024 * 1024
+_DRE_KEY = ("dre_code", "nivel_1_bi")
 
 # Same copy contract as migrations 012-021: active rows, explicit columns.
 _COPY_TABLES: tuple[tuple[str, str, tuple[str, ...]], ...] = (
@@ -119,10 +121,27 @@ def plan_publication(
     candidate_raw: Mapping[str, Any],
 ) -> dict[str, Any]:
     """Return the allowed differences, or refuse anything outside them."""
-    for keys in (("entidades", "entities"), ("dre", "dre_mappings"),
-                 ("padroes", "query_patterns")):
+    for keys in (("entidades", "entities"), ("padroes", "query_patterns")):
         if _as_json(_pick(source_raw, *keys)) != _as_json(_pick(candidate_raw, *keys)):
             raise PublishError("UNSUPPORTED_CANDIDATE_CHANGE:" + keys[0])
+
+    # Legacy storage identity of the classification collection.
+    src_dre = _index(_pick(source_raw, "dre", "dre_mappings"),
+                     _DRE_KEY, "DRE_INVALID")
+    cand_dre = _index(_pick(candidate_raw, "dre", "dre_mappings"),
+                      _DRE_KEY, "DRE_INVALID")
+    if set(src_dre) != set(cand_dre):
+        raise PublishError("UNSUPPORTED_CANDIDATE_CHANGE:dre")
+    hint_updates = []
+    for key in sorted(src_dre, key=lambda k: (str(k[0]), str(k[1]))):
+        src, cand = src_dre[key], cand_dre[key]
+        if _without(src, "sql_filter_hint") != _without(cand, "sql_filter_hint"):
+            raise PublishError("UNSUPPORTED_CANDIDATE_CHANGE:dre")
+        if _as_json(src.get("sql_filter_hint")) != _as_json(cand.get("sql_filter_hint")):
+            hint_updates.append({
+                "dre_code": key[0], "nivel_1_bi": key[1],
+                "sql_filter_hint": _as_json(cand.get("sql_filter_hint")),
+            })
 
     src_rules = _index(_pick(source_raw, "regras", "rules"),
                        ("rule_group", "rule_name"), "RULES_INVALID")
@@ -164,9 +183,10 @@ def plan_publication(
                 "schema_name": key[0], "table_name": key[1],
                 "columns": cand_cols,
             })
-    if not rule_updates and not column_updates:
+    if not rule_updates and not column_updates and not hint_updates:
         raise PublishError("NO_CANDIDATE_CHANGE")
-    return {"rule_updates": rule_updates, "column_updates": column_updates}
+    return {"rule_updates": rule_updates, "column_updates": column_updates,
+            "hint_updates": hint_updates}
 
 
 def _publish(args: argparse.Namespace) -> int:
@@ -269,6 +289,18 @@ def _publish(args: argparse.Namespace) -> int:
                     if cur.rowcount != 1:
                         raise PublishError("CATALOG_UPDATE_NOT_UNIQUE")
 
+                for item in plan["hint_updates"]:
+                    cur.execute(
+                        sql.SQL(
+                            "UPDATE {} SET sql_filter_hint = %s::jsonb "
+                            "WHERE agent_version = %s AND dre_code = %s "
+                            "AND nivel_1_bi = %s AND is_active = TRUE"
+                        ).format(table("ai_ducklake_dre_mapping")),
+                        (json.dumps(item["sql_filter_hint"], ensure_ascii=False),
+                         target, item["dre_code"], item["nivel_1_bi"]))
+                    if cur.rowcount != 1:
+                        raise PublishError("DRE_UPDATE_NOT_UNIQUE")
+
                 published = normalize_context_snapshot(load(cur, target))
                 if published["fingerprint"] != candidate["fingerprint"]:
                     raise PublishError("PUBLISHED_FINGERPRINT_MISMATCH")
@@ -287,6 +319,7 @@ def _publish(args: argparse.Namespace) -> int:
     print("CONTEXT_PUBLISH_ROWS_COPIED=%d" % copied)
     print("CONTEXT_PUBLISH_RULES_UPDATED=%d" % len(plan["rule_updates"]))
     print("CONTEXT_PUBLISH_TABLES_WITH_COLUMNS=%d" % len(plan["column_updates"]))
+    print("CONTEXT_PUBLISH_HINTS_UPDATED=%d" % len(plan["hint_updates"]))
     print("CONTEXT_PUBLISH_RUNTIME_POINTER=UNCHANGED")
     return 0
 
