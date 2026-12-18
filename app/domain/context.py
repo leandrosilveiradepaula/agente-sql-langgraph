@@ -120,21 +120,15 @@ class EntityAlias(TypedDict, total=False):
     priority: int
 
 
-class DreMapping(TypedDict, total=False):
+class ReportingClassification(TypedDict, total=False):
     """
-    Mapeamento versionado de grupos e categorias DRE.
+    Registro versionado de classificação gerencial (por exemplo, linhas de DRE).
+
+    O motor só conhece os campos estruturais abaixo. Todos os demais campos
+    (códigos, rótulos, sinais, indicadores de categoria) são dados do tenant
+    vindos do contexto versionado e atravessam o motor sem interpretação.
     """
 
-    dre_code: str
-    nivel_1_bi: str
-    business_description: str
-    sign_convention: Any
-    category: str
-    is_revenue: bool
-    is_deduction: bool
-    is_cost: bool
-    is_opex: bool
-    is_financial_result: bool
     sql_filter_hint: Any
     sort_order: int
 
@@ -338,7 +332,7 @@ class ContextSnapshot(TypedDict, total=False):
     counts: ContextCounts
     rules: list[AgentRule]
     entities: list[EntityAlias | FilterConceptEntity | FilterBindingEntity]
-    dre_mappings: list[DreMapping]
+    dre_mappings: list[ReportingClassification]
     query_patterns: list[QueryPattern]
     table_catalog: list[TableCatalogEntry]
     metric_source_compositions: list[dict[str, Any]]

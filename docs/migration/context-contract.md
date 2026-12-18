@@ -1059,3 +1059,18 @@ Após aprovação, a implementação ocorrerá em pequenos incrementos, sempre c
 - execução da baseline;
 - inspeção do diff;
 - commit isolado.
+
+## Classificações gerenciais (coleção `dre`), 18/12/2026
+
+A coleção opcional `dre` / `dre_mappings` é dado do tenant. O motor conhece só
+dois campos estruturais por registro:
+- `sql_filter_hint`: evidência explícita de tabela, coluna ou intenção que
+  seleciona o registro para o plano;
+- `sort_order`: ordem de apresentação.
+
+Os outros campos atravessam planejador e gerador sem interpretação. Isso vale
+para códigos, rótulos, convenção de sinal e indicadores de categoria. O
+formato legado (`dre_code`, `nivel_1_bi`, `is_revenue`...) só é tipado no
+normalizador, como dívida TRANSITIONAL de armazenamento, para manter os
+fingerprints. Outro tenant pode versionar outro formato, ou nenhum, sem
+mudar código.
