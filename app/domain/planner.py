@@ -11,7 +11,7 @@ from typing import Any
 from app.domain.context import (
     AgentRule,
     ContextSnapshot,
-    DreMapping,
+    ReportingClassification,
     EntityAlias,
     QueryPattern,
     TableCatalogEntry,
@@ -25,7 +25,7 @@ from app.domain.planning import (
     PlanningContextProjection,
     PlanningDecisionReason,
     PlanningErrorCode,
-    ProjectedDreMapping,
+    ProjectedClassification,
     ProjectedDimension,
     ProjectedAnalyticalOperation,
     ProjectedEntity,
@@ -4594,19 +4594,19 @@ def _project_entities(
 
 
 def _project_dre_mappings(
-    dre_mappings: list[DreMapping],
+    dre_mappings: list[ReportingClassification],
     *,
     intent_name: str,
     table_names: set[str],
     bare_table_names: set[str],
     selected_columns: set[str],
-) -> tuple[list[ProjectedDreMapping], dict[str, Any]]:
+) -> tuple[list[ProjectedClassification], dict[str, Any]]:
     if not isinstance(dre_mappings, list):
         raise PlanningInputError(
             "context.dre_mappings deve ser uma lista."
         )
 
-    projected: list[ProjectedDreMapping] = []
+    projected: list[ProjectedClassification] = []
     for mapping in dre_mappings:
         if not isinstance(mapping, Mapping):
             raise PlanningInputError(
@@ -4624,40 +4624,21 @@ def _project_dre_mappings(
         if not evidence:
             continue
 
-        projected.append(
-            {
-                "dre_code": str(mapping.get("dre_code", "")),
-                "nivel_1_bi": str(mapping.get("nivel_1_bi", "")),
-                "business_description": str(
-                    mapping.get("business_description", "")
-                ),
-                "sign_convention": deepcopy(
-                    mapping.get("sign_convention")
-                ),
-                "category": str(mapping.get("category", "")),
-                "is_revenue": bool(mapping.get("is_revenue", False)),
-                "is_deduction": bool(
-                    mapping.get("is_deduction", False)
-                ),
-                "is_cost": bool(mapping.get("is_cost", False)),
-                "is_opex": bool(mapping.get("is_opex", False)),
-                "is_financial_result": bool(
-                    mapping.get("is_financial_result", False)
-                ),
-                "sql_filter_hint": deepcopy(hint),
-                "sort_order": _optional_int(
-                    mapping.get("sort_order")
-                ),
-                "selection_reasons": sorted(evidence),
-            }
-        )
+        # Tenant fields pass through untouched: the engine never interprets
+        # classification codes, labels, signs or category flags.
+        item: dict[str, Any] = {
+            str(key): deepcopy(value)
+            for key, value in mapping.items()
+            if key not in ("sql_filter_hint", "sort_order", "selection_reasons")
+        }
+        item["sql_filter_hint"] = deepcopy(hint)
+        item["sort_order"] = _optional_int(mapping.get("sort_order"))
+        item["selection_reasons"] = sorted(evidence)
+        projected.append(item)
 
+    # Stable sort keeps the versioned context order within equal sort_order.
     projected.sort(
-        key=lambda item: (
-            _priority_sort_value(item.get("sort_order")),
-            item["dre_code"].casefold(),
-            item["nivel_1_bi"].casefold(),
-        )
+        key=lambda item: _priority_sort_value(item.get("sort_order"))
     )
     return projected, {
         "policy": "explicit_hint_evidence_only",

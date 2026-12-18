@@ -652,7 +652,7 @@ def build_sql_generation_request(
             ),
             "dre_mappings": _sorted_mappings(
                 planning_context.get("relevant_dre_mappings", []),
-                text_fields=("dre_code", "nivel_1_bi"),
+                text_fields=(),
                 priority_field="sort_order",
             ),
             "grouping_dimensions": grouping_dimensions,

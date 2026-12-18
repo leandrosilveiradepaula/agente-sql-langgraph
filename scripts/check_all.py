@@ -90,6 +90,10 @@ STEPS = [
         [sys.executable, "testar_publish_context_candidate.py"],
     ),
     (
+        "testar_reporting_classification_generic.py",
+        [sys.executable, "testar_reporting_classification_generic.py"],
+    ),
+    (
         "testar_semantic_plan_gate.py",
         [sys.executable, "testar_semantic_plan_gate.py"],
     ),

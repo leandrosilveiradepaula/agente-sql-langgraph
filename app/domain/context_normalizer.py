@@ -99,10 +99,7 @@ def normalize_context_snapshot(raw_snapshot: Mapping[str, Any]) -> ContextSnapsh
     )
     dre_mappings.sort(
         key=lambda item: _record_sort_key(
-            item,
-            "sort_order",
-            "dre_code",
-            "nivel_1_bi",
+            item, *_LEGACY_CLASSIFICATION_SORT_FIELDS
         )
     )
     query_patterns.sort(
@@ -453,37 +450,48 @@ def _normalize_intent_definition_business_rule(
     return business_rule
 
 
+# TRANSITIONAL: storage format of the legacy `dre` collection
+# (`ai_ducklake_dre_mapping`). It only types the stored columns so existing
+# fingerprints stay stable; nothing downstream reads these names. Fields not
+# declared here are kept as provided, so another tenant can version any
+# classification shape (or none) without code changes.
+_LEGACY_CLASSIFICATION_FIELD_TYPES: dict[str, str] = {
+    "dre_code": "text",
+    "nivel_1_bi": "text",
+    "business_description": "text",
+    "sign_convention": "json",
+    "category": "text",
+    "is_revenue": "boolean",
+    "is_deduction": "boolean",
+    "is_cost": "boolean",
+    "is_opex": "boolean",
+    "is_financial_result": "boolean",
+    "sql_filter_hint": "json",
+    "sort_order": "integer",
+}
+_LEGACY_CLASSIFICATION_SORT_FIELDS = ("sort_order", "dre_code", "nivel_1_bi")
+
+
 def _normalize_dre_mappings(value: Any) -> list[dict[str, Any]]:
     records = _normalize_record_list(value, "dre")
     normalized: list[dict[str, Any]] = []
 
-    boolean_fields = (
-        "is_revenue",
-        "is_deduction",
-        "is_cost",
-        "is_opex",
-        "is_financial_result",
-    )
-
     for index, record in enumerate(records):
         item = deepcopy(record)
-        item["dre_code"] = _normalize_text(record.get("dre_code"))
-        item["nivel_1_bi"] = _normalize_text(record.get("nivel_1_bi"))
-        item["business_description"] = _normalize_text(
-            record.get("business_description")
-        )
-        item["sign_convention"] = _parse_json_like(
-            record.get("sign_convention"),
-            f"dre[{index}].sign_convention",
-        )
-        item["category"] = _normalize_text(record.get("category"))
-        for field_name in boolean_fields:
-            item[field_name] = _normalize_boolean(record.get(field_name))
-        item["sql_filter_hint"] = _parse_json_like(
-            record.get("sql_filter_hint"),
-            f"dre[{index}].sql_filter_hint",
-        )
-        item["sort_order"] = _normalize_integer(record.get("sort_order"))
+        for field_name, field_type in _LEGACY_CLASSIFICATION_FIELD_TYPES.items():
+            if field_name not in record:
+                continue
+            raw_value = record[field_name]
+            if field_type == "text":
+                item[field_name] = _normalize_text(raw_value)
+            elif field_type == "boolean":
+                item[field_name] = _normalize_boolean(raw_value)
+            elif field_type == "integer":
+                item[field_name] = _normalize_integer(raw_value)
+            else:
+                item[field_name] = _parse_json_like(
+                    raw_value, f"dre[{index}].{field_name}"
+                )
         normalized.append(item)
 
     return normalized

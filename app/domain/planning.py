@@ -7,7 +7,6 @@ from typing import Any, Literal, TypedDict
 from app.domain.context import (
     AgentRule,
     CatalogColumn,
-    DreMapping,
     EntityAlias,
     QueryPattern,
     TableCatalogEntry,
@@ -148,17 +147,12 @@ class ProjectedEntity(TypedDict, total=False):
     selection_reasons: list[str]
 
 
-class ProjectedDreMapping(TypedDict, total=False):
-    dre_code: str
-    nivel_1_bi: str
-    business_description: str
-    sign_convention: Any
-    category: str
-    is_revenue: bool
-    is_deduction: bool
-    is_cost: bool
-    is_opex: bool
-    is_financial_result: bool
+class ProjectedClassification(TypedDict, total=False):
+    """Classificação selecionada por evidência explícita do hint.
+
+    Além dos campos estruturais, carrega os campos do tenant sem alterá-los.
+    """
+
     sql_filter_hint: Any
     sort_order: int | None
     selection_reasons: list[str]
@@ -270,7 +264,7 @@ class PlanningContextProjection(TypedDict):
     relevant_columns: dict[str, list[CatalogColumn]]
     authorized_joins: list[ProjectedJoin]
     relevant_entities: list[ProjectedEntity]
-    relevant_dre_mappings: list[ProjectedDreMapping]
+    relevant_dre_mappings: list[ProjectedClassification]
     detected_dimensions: list[ProjectedDimension]
     analytical_operations: list[ProjectedAnalyticalOperation]
     temporal_series: ProjectedTemporalSeries | None
